@@ -168,7 +168,7 @@ scripts/install-cli.sh
 
 This builds `shipyard-serve`, puts `shipyard-serve` and `shipyard-cli` in `~/.local/bin` (`BIN_DIR=… scripts/install-cli.sh` to change it), and copies the [Agent Skill](https://agentskills.io) in `skills/shipyard/` into `~/.claude/skills` (also read by OpenCode) and into `~/.copilot/skills`, `~/.codex/skills` and `~/.agents/skills` when those exist. For agents without skill support, add the snippet the script prints to your `AGENTS.md`.
 
-With no options, `shipyard-cli` works on the folder open in the desktop app (or the share it's connected to). Every command starts a private `shipyard-serve` on `127.0.0.1` and stops it afterwards, so writes go through the same storage code as the app.
+With no options, `shipyard-cli` works on the folder the desktop app opened last (or the share it last connected to); `SHIPYARD_DATA_DIR` or `--folder` override it. Every command starts a private `shipyard-serve` on `127.0.0.1` and stops it afterwards, so writes go through the same storage code as the app.
 
 ```bash
 shipyard-cli where                      # which data it's using

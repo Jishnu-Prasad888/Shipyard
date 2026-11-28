@@ -7,14 +7,17 @@ binary), so files are written atomically, timestamps are set and deletes
 cascade exactly as they do in the app.
 
 Which data it uses, first match wins:
-  --url / SHIPYARD_URL      a running share (with --token / SHIPYARD_TOKEN)
-  --folder / SHIPYARD_DATA  a Shipyard data folder
-  (nothing)                 the folder the Shipyard app opened last
+  --url / SHIPYARD_URL      a running share (with --token / SHIPYARD_TOKEN);
+                            SHIPYARD_TOKEN alone means 127.0.0.1:7420
+  --folder / SHIPYARD_DATA  a Shipyard data folder (SHIPYARD_DATA_DIR, the
+                            app's own variable, also works)
+  (nothing)                 the folder (or share) the Shipyard app remembers
+                            opening last
 For a folder, a private server is started on 127.0.0.1 for the command and
 stopped afterwards. `shipyard-cli where` shows what was picked.
 
 Anything that takes a workspace, project, board or column accepts its id or
-its exact name (case-insensitive). Run `shipyard.py <command> -h` for details.
+its exact name (case-insensitive). Run `shipyard-cli <command> -h` for details.
 """
 
 import argparse
@@ -23,6 +26,8 @@ import re
 import secrets
 import shutil
 import subprocess
+import tempfile
+import threading
 import datetime as dt
 import json
 import os
@@ -111,10 +116,13 @@ def serve_folder(folder):
         )
     token = secrets.token_hex(16)
     env = dict(os.environ, SHIPYARD_TOKEN=token)
+    log = tempfile.TemporaryFile(mode="w+")
     process = subprocess.Popen(
         [find_serve_binary(), folder, "--host", "127.0.0.1", "--port", "0"],
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        # A file, not a pipe: nothing reads it while the server runs, and a
+        # full pipe would block the server's logging.
+        stderr=log,
         stdin=subprocess.DEVNULL,
         env=env,
         text=True,
@@ -129,18 +137,28 @@ def serve_folder(folder):
                 process.kill()
 
     atexit.register(stop)
-    deadline = time.time() + 15
-    while time.time() < deadline:
-        line = process.stdout.readline()
-        if not line:
-            break
-        match = re.match(r"Address:\s*(\S+)", line)
-        if match:
-            port = match.group(1).rsplit(":", 1)[-1]
-            return f"http://127.0.0.1:{port}", token
+    # Read stdout on a thread so the startup timeout holds even if the server
+    # stalls, and keep draining it afterwards so it can never block.
+    found = {}
+    ready = threading.Event()
+
+    def read_stdout():
+        for line in process.stdout:
+            match = re.match(r"Address:\s*(\S+)", line)
+            if match and not ready.is_set():
+                found["port"] = match.group(1).rsplit(":", 1)[-1]
+                ready.set()
+        ready.set()
+
+    threading.Thread(target=read_stdout, daemon=True).start()
+    ready.wait(timeout=15)
+    if "port" in found:
+        return f"http://127.0.0.1:{found['port']}", token
+    timed_out = not ready.is_set()
     stop()
-    error = (process.stderr.read() or "").strip()
-    raise ShipyardError(f"could not start shipyard-serve for {folder}: {error or 'no address printed'}")
+    log.seek(0)
+    error = log.read().strip() or ("timed out after 15 s" if timed_out else "no address printed")
+    raise ShipyardError(f"could not start shipyard-serve for {folder}: {error}")
 
 
 def connect(args):
@@ -149,14 +167,19 @@ def connect(args):
         return Client(args.url, args.token), f"share at {args.url}"
     folder = args.folder
     origin = "--folder / SHIPYARD_DATA" if folder else None
+    if not folder and os.environ.get("SHIPYARD_DATA_DIR"):
+        folder, origin = os.environ["SHIPYARD_DATA_DIR"], "SHIPYARD_DATA_DIR"
+    if not folder and args.token:
+        # The older setup: a shipyard-serve on the default port plus SHIPYARD_TOKEN.
+        url = "127.0.0.1:7420"
+        return Client(url, args.token), f"share at {url} (--token / SHIPYARD_TOKEN without --url)"
     if not folder:
         source = app_last_source()
         if source and source.get("kind") == "remote" and source.get("address"):
             address = source["address"]
-            address = address if ":" in address.split("//")[-1] else f"{address}:7420"
             return Client(address, source.get("token", "")), f"share at {address} (opened in the Shipyard app)"
         if source and source.get("kind") == "local" and source.get("path"):
-            folder, origin = source["path"], "the folder open in the Shipyard app"
+            folder, origin = source["path"], "the folder the Shipyard app opened last"
     if not folder:
         raise ShipyardError(
             "no Shipyard data found. Open a folder in the Shipyard app once, "
@@ -174,6 +197,10 @@ class Client:
         self.url = url.rstrip("/")
         if "://" not in self.url:
             self.url = "http://" + self.url
+        scheme, rest = self.url.split("://", 1)
+        host, slash, path = rest.partition("/")
+        if not re.search(r":\d+$", host) and not host.endswith("]") and scheme == "http":
+            self.url = f"{scheme}://{host}:7420{slash}{path}"  # the app's default port
         self.token = token
         self._cache = {}
 
@@ -194,9 +221,9 @@ class Client:
             raise ShipyardError(payload.get("error") or f"HTTP {error.code}") from None
         except urllib.error.URLError as error:
             raise ShipyardError(
-                f"cannot reach Shipyard at {self.url} ({error.reason}). Start a share "
-                "with `shipyard-serve <folder> --host 127.0.0.1 --token <token>` or "
-                "Settings > Data folder > Share on network in the app."
+                f"cannot reach Shipyard at {self.url} ({error.reason}). Check the "
+                "address and that the share is still on (Settings > Data folder > "
+                "Share on network in the app), or use --folder <path> for a local folder."
             ) from None
         if payload.get("ok") is False:
             raise ShipyardError(payload.get("error") or "request failed")

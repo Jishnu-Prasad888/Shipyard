@@ -31,9 +31,11 @@ Prefer it over editing files by hand.
 shipyard-cli where
 ```
 
-With no options it uses **the folder open in the Shipyard app** (or the share
-the app is connected to), starting a private server on 127.0.0.1 for each
-command and stopping it afterwards. Nothing else to set up. Other cases:
+With no options it uses **the folder the Shipyard app opened last** (or the
+share it last connected to), as saved in the app's settings. `where` names the
+folder: if the user started the app on a different one (`--data`, portable
+mode), pass `--folder`. It starts a private server on 127.0.0.1 for each
+command and stops it afterwards. Nothing else to set up. Other cases:
 
 - A specific folder: `shipyard-cli --folder /path/to/folder …` (or
   `SHIPYARD_DATA=/path/to/folder`).
