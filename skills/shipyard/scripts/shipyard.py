@@ -1,20 +1,33 @@
 #!/usr/bin/env python3
-"""Command-line client for a Shipyard folder (Python 3.8+, standard library only).
+"""shipyard-cli: manage Shipyard workspaces, projects, boards and tasks from a
+terminal or a coding agent (Python 3.8+, standard library only).
 
-It talks to a running Shipyard share (`shipyard-serve`, or the desktop app's
-Settings > Data folder > Share on network) over its JSON API, so every write
-goes through the app's own storage code: files are written atomically,
-timestamps are set and deletes cascade exactly as they do in the app.
+Every write goes through Shipyard's own storage code (the `shipyard-serve`
+binary), so files are written atomically, timestamps are set and deletes
+cascade exactly as they do in the app.
 
-Connection, from the environment or flags:
-  SHIPYARD_URL    default http://127.0.0.1:7420   (--url)
-  SHIPYARD_TOKEN  the share's access token        (--token)
+Which data it uses, first match wins:
+  --url / SHIPYARD_URL      a running share (with --token / SHIPYARD_TOKEN);
+                            SHIPYARD_TOKEN alone means 127.0.0.1:7420
+  --folder / SHIPYARD_DATA  a Shipyard data folder (SHIPYARD_DATA_DIR, the
+                            app's own variable, also works)
+  (nothing)                 the folder (or share) the Shipyard app remembers
+                            opening last
+For a folder, a private server is started on 127.0.0.1 for the command and
+stopped afterwards. `shipyard-cli where` shows what was picked.
 
 Anything that takes a workspace, project, board or column accepts its id or
-its exact name (case-insensitive). Run `shipyard.py <command> -h` for details.
+its exact name (case-insensitive). Run `shipyard-cli <command> -h` for details.
 """
 
 import argparse
+import atexit
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
 import datetime as dt
 import json
 import os
@@ -24,7 +37,6 @@ import urllib.error
 import urllib.request
 import uuid
 
-DEFAULT_URL = "http://127.0.0.1:7420"
 
 # The app's built-in statuses; they are not stored as records.
 DEFAULT_STATUSES = [
@@ -40,6 +52,143 @@ class ShipyardError(Exception):
     pass
 
 
+# ── Finding the data ──
+
+APP_ID = "com.shipyard.app"
+
+
+def app_config_path():
+    """The desktop app's per-device config file (holds the last opened folder)."""
+    if sys.platform == "darwin":
+        base = os.path.expanduser("~/Library/Application Support")
+    elif os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.expanduser("~/AppData/Roaming")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, APP_ID, "config.json")
+
+
+def app_last_source():
+    """{"kind": "local", "path": ...} or {"kind": "remote", ...} from the app, or None."""
+    try:
+        with open(app_config_path(), encoding="utf-8") as handle:
+            source = json.load(handle).get("lastSource")
+    except (OSError, ValueError):
+        return None
+    return source if isinstance(source, dict) else None
+
+
+def find_serve_binary():
+    """shipyard-serve from SHIPYARD_SERVE, PATH, next to this script or a repo build."""
+    explicit = os.environ.get("SHIPYARD_SERVE")
+    if explicit:
+        return explicit
+    name = "shipyard-serve.exe" if os.name == "nt" else "shipyard-serve"
+    found = shutil.which("shipyard-serve")
+    if found:
+        return found
+    here = os.path.dirname(os.path.realpath(__file__))
+    candidates = [os.path.join(here, name)]
+    # Running from a Shipyard checkout: skills/shipyard/scripts -> repo root.
+    repo = os.path.abspath(os.path.join(here, "..", "..", ".."))
+    for build in ("release", "debug"):
+        candidates.append(os.path.join(repo, "src-tauri", "target", build, name))
+    for candidate in candidates:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    raise ShipyardError(
+        "shipyard-serve was not found. Install it with the Shipyard repo's "
+        "scripts/install-cli.sh, or set SHIPYARD_SERVE to its path."
+    )
+
+
+def is_shipyard_folder(path):
+    return os.path.isfile(os.path.join(path, "shipyard.json"))
+
+
+def serve_folder(folder):
+    """Starts a private shipyard-serve for `folder`; returns (url, token)."""
+    folder = os.path.abspath(os.path.expanduser(folder))
+    if not is_shipyard_folder(folder):
+        raise ShipyardError(
+            f"{folder} is not a Shipyard data folder (no shipyard.json). "
+            "Pass the folder you open in Shipyard, or run `shipyard-cli init <folder>` to create one."
+        )
+    token = secrets.token_hex(16)
+    env = dict(os.environ, SHIPYARD_TOKEN=token)
+    log = tempfile.TemporaryFile(mode="w+")
+    process = subprocess.Popen(
+        [find_serve_binary(), folder, "--host", "127.0.0.1", "--port", "0"],
+        stdout=subprocess.PIPE,
+        # A file, not a pipe: nothing reads it while the server runs, and a
+        # full pipe would block the server's logging.
+        stderr=log,
+        stdin=subprocess.DEVNULL,
+        env=env,
+        text=True,
+    )
+
+    def stop():
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+    atexit.register(stop)
+    # Read stdout on a thread so the startup timeout holds even if the server
+    # stalls, and keep draining it afterwards so it can never block.
+    found = {}
+    ready = threading.Event()
+
+    def read_stdout():
+        for line in process.stdout:
+            match = re.match(r"Address:\s*(\S+)", line)
+            if match and not ready.is_set():
+                found["port"] = match.group(1).rsplit(":", 1)[-1]
+                ready.set()
+        ready.set()
+
+    threading.Thread(target=read_stdout, daemon=True).start()
+    ready.wait(timeout=15)
+    if "port" in found:
+        return f"http://127.0.0.1:{found['port']}", token
+    timed_out = not ready.is_set()
+    stop()
+    log.seek(0)
+    error = log.read().strip() or ("timed out after 15 s" if timed_out else "no address printed")
+    raise ShipyardError(f"could not start shipyard-serve for {folder}: {error}")
+
+
+def connect(args):
+    """Decides where the data comes from; returns (Client, description)."""
+    if args.url:
+        return Client(args.url, args.token), f"share at {args.url}"
+    folder = args.folder
+    origin = "--folder / SHIPYARD_DATA" if folder else None
+    if not folder and os.environ.get("SHIPYARD_DATA_DIR"):
+        folder, origin = os.environ["SHIPYARD_DATA_DIR"], "SHIPYARD_DATA_DIR"
+    if not folder and args.token:
+        # The older setup: a shipyard-serve on the default port plus SHIPYARD_TOKEN.
+        url = "127.0.0.1:7420"
+        return Client(url, args.token), f"share at {url} (--token / SHIPYARD_TOKEN without --url)"
+    if not folder:
+        source = app_last_source()
+        if source and source.get("kind") == "remote" and source.get("address"):
+            address = source["address"]
+            return Client(address, source.get("token", "")), f"share at {address} (opened in the Shipyard app)"
+        if source and source.get("kind") == "local" and source.get("path"):
+            folder, origin = source["path"], "the folder the Shipyard app opened last"
+    if not folder:
+        raise ShipyardError(
+            "no Shipyard data found. Open a folder in the Shipyard app once, "
+            "or pass --folder <path> (or set SHIPYARD_DATA)."
+        )
+    url, token = serve_folder(folder)
+    return Client(url, token), f"{os.path.abspath(os.path.expanduser(folder))} ({origin})"
+
+
 # ── API ──
 
 
@@ -48,6 +197,10 @@ class Client:
         self.url = url.rstrip("/")
         if "://" not in self.url:
             self.url = "http://" + self.url
+        scheme, rest = self.url.split("://", 1)
+        host, slash, path = rest.partition("/")
+        if not re.search(r":\d+$", host) and not host.endswith("]") and scheme == "http":
+            self.url = f"{scheme}://{host}:7420{slash}{path}"  # the app's default port
         self.token = token
         self._cache = {}
 
@@ -68,9 +221,9 @@ class Client:
             raise ShipyardError(payload.get("error") or f"HTTP {error.code}") from None
         except urllib.error.URLError as error:
             raise ShipyardError(
-                f"cannot reach Shipyard at {self.url} ({error.reason}). Start a share "
-                "with `shipyard-serve <folder> --host 127.0.0.1 --token <token>` or "
-                "Settings > Data folder > Share on network in the app."
+                f"cannot reach Shipyard at {self.url} ({error.reason}). Check the "
+                "address and that the share is still on (Settings > Data folder > "
+                "Share on network in the app), or use --folder <path> for a local folder."
             ) from None
         if payload.get("ok") is False:
             raise ShipyardError(payload.get("error") or "request failed")
@@ -691,8 +844,16 @@ def cmd_raw(client, args):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(prog="shipyard.py", description=__doc__.split("\n\n")[0])
-    parser.add_argument("--url", default=os.environ.get("SHIPYARD_URL", DEFAULT_URL))
+    parser = argparse.ArgumentParser(
+        prog="shipyard-cli",
+        description=__doc__.split("\n\n")[0],
+        epilog=__doc__.split("\n\n", 2)[2] if __doc__.count("\n\n") >= 2 else None,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--folder", dest="folder", default=os.environ.get("SHIPYARD_DATA", ""),
+                        help="Shipyard data folder (default: the one open in the app)")
+    parser.add_argument("--url", default=os.environ.get("SHIPYARD_URL", ""),
+                        help="a running share, e.g. 192.168.1.20:7420, instead of a folder")
     parser.add_argument("--token", default=os.environ.get("SHIPYARD_TOKEN", ""))
     parser.add_argument("--json", action="store_true", help="print JSON instead of text")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -704,6 +865,10 @@ def build_parser():
         p.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         return p
 
+    command("where", cmd_where, "Show which Shipyard data this would use")
+    p = sub.add_parser("init", help="Create a new, empty Shipyard data folder")
+    p.add_argument("folder")
+    p.set_defaults(func=None, init=True)
     command("info", cmd_info, "Folder name, format and record counts")
     command("tree", cmd_tree, "Workspaces, projects and boards with their ids")
     p = command("board", cmd_board, "A board's columns and tasks in order")
@@ -790,10 +955,37 @@ def build_parser():
     return parser
 
 
+def cmd_where(client, args):
+    info = client.info()
+    emit(args, {"source": args.source, **info},
+         [f"Using {args.source}", f"Folder name: {info.get('name')}" + (" (read-only)" if info.get("readOnly") else "")])
+
+
+def cmd_init(args):
+    folder = os.path.abspath(os.path.expanduser(args.folder))
+    if os.path.isdir(folder) and os.listdir(folder) and not is_shipyard_folder(folder):
+        raise ShipyardError(f"{folder} is not empty; pick an empty or new folder")
+    os.makedirs(folder, exist_ok=True)
+    if not is_shipyard_folder(folder):
+        url, token = serve_folder_init(folder)
+        Client(url, token).info()
+    print(f"Shipyard data folder ready: {folder}")
+
+
+def serve_folder_init(folder):
+    """Opening a folder with shipyard-serve creates its layout and marker."""
+    with open(os.path.join(folder, "shipyard.json"), "w", encoding="utf-8") as handle:
+        json.dump({"format": "shipyard-folder", "version": 2, "createdAt": now_ms()}, handle, indent=2)
+    return serve_folder(folder)
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    client = Client(args.url, args.token)
     try:
+        if getattr(args, "init", False):
+            cmd_init(args)
+            return 0
+        client, args.source = connect(args)
         args.func(client, args)
     except ShipyardError as error:
         print(f"error: {error}", file=sys.stderr)

@@ -158,15 +158,29 @@ python3 scripts/sqlite-to-folder.py /path/to/shipyard.db ~/my-projects
 
 Then open `~/my-projects` in Shipyard. Without a path, the script looks in the default location for your OS (`~/.local/share/com.shipyard.app/` on Linux, `~/Library/Application Support/com.shipyard.app/` on macOS, `%APPDATA%\com.shipyard.app\` on Windows).
 
-## AI Agent Skill
+## AI Agents and the CLI
 
-`skills/shipyard/` is an [Agent Skill](https://agentskills.io) that lets an AI agent (Claude Code, Claude Desktop or any agent that reads `SKILL.md` files) look at and manage your workspaces, projects, boards and tasks. Copy the folder into your agent's skills directory, for example:
+`shipyard-cli` lets any coding agent (Claude Code, OpenCode, Copilot CLI, Codex…) or you, from a terminal, look at and manage your workspaces, projects, boards and tasks. Install it, plus the agent skill, with:
 
 ```bash
-cp -r skills/shipyard ~/.claude/skills/
+scripts/install-cli.sh
 ```
 
-The agent uses the bundled `scripts/shipyard.py` (Python 3, no dependencies), which talks to a Shipyard share: either `shipyard-serve` on `127.0.0.1`, or the desktop app's **Share on network**. Writes therefore go through the same storage code as the app. Try asking "what's due this week in Shipyard?" or "add these tasks to the Sprint board".
+This builds `shipyard-serve`, puts `shipyard-serve` and `shipyard-cli` in `~/.local/bin` (`BIN_DIR=… scripts/install-cli.sh` to change it), and copies the [Agent Skill](https://agentskills.io) in `skills/shipyard/` into `~/.claude/skills` (also read by OpenCode) and into `~/.copilot/skills`, `~/.codex/skills` and `~/.agents/skills` when those exist. For agents without skill support, add the snippet the script prints to your `AGENTS.md`.
+
+With no options, `shipyard-cli` works on the folder the desktop app opened last (or the share it last connected to); `SHIPYARD_DATA_DIR` or `--folder` override it. Every command starts a private `shipyard-serve` on `127.0.0.1` and stops it afterwards, so writes go through the same storage code as the app.
+
+```bash
+shipyard-cli where                      # which data it's using
+shipyard-cli tree                       # workspaces › projects › boards
+shipyard-cli board "Sprint 1"           # columns and tasks
+shipyard-cli due --days 7
+shipyard-cli add-task "Fix login" --board "Sprint 1" --column "To Do" --deadline 2026-12-05
+shipyard-cli --folder ~/other-projects tree
+shipyard-cli --url 192.168.1.20:7420 --token … tree   # a share on another machine
+```
+
+Run `shipyard-cli --help` (or `<command> --help`) for everything. Try asking your agent "what's due this week in Shipyard?" or "add these tasks to the Sprint board".
 
 ## Firebase Sync
 
