@@ -18,45 +18,39 @@ title, Markdown notes, an optional deadline, a status, tags and subtasks.
 
 ## How to work with it
 
-Use the bundled client, `scripts/shipyard.py` (Python 3.8+, no dependencies).
-It talks to a running Shipyard share, so every write goes through the app's
-own storage code: atomic writes, correct timestamps, cascading deletes. Prefer
-it over editing files by hand.
+Use the `shipyard-cli` command (installed by the Shipyard repo's
+`scripts/install-cli.sh`). If it isn't on the PATH, run the copy bundled with
+this skill instead: `python3 scripts/shipyard.py` (same commands; Python 3.8+,
+no dependencies). Every write goes through Shipyard's own storage engine
+(`shipyard-serve`): atomic writes, correct timestamps, cascading deletes.
+Prefer it over editing files by hand.
 
-### 1. Connect
+### 1. Check which data you're on
 
-The client needs `SHIPYARD_URL` (default `http://127.0.0.1:7420`) and
-`SHIPYARD_TOKEN`. Find out which situation applies:
+```bash
+shipyard-cli where
+```
 
-- **The app is already sharing the folder** (Settings › Data folder › Share on
-  network): ask the user for the address and token.
-- **Otherwise**, start a local share yourself, bound to this machine only, in
-  the background:
+With no options it uses **the folder open in the Shipyard app** (or the share
+the app is connected to), starting a private server on 127.0.0.1 for each
+command and stopping it afterwards. Nothing else to set up. Other cases:
 
-  ```bash
-  export SHIPYARD_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
-  shipyard-serve /path/to/folder --host 127.0.0.1 --port 7420
-  ```
+- A specific folder: `shipyard-cli --folder /path/to/folder …` (or
+  `SHIPYARD_DATA=/path/to/folder`).
+- A share on another machine: `--url 192.168.1.20:7420 --token …` (or
+  `SHIPYARD_URL` / `SHIPYARD_TOKEN`); ask the user for the address and token.
+- A brand-new, empty data folder: `shipyard-cli init /path/to/folder`.
 
-  `shipyard-serve` reads the token from `SHIPYARD_TOKEN`, so it stays off the
-  command line (where `ps` would show it). Use the same environment for the
-  client.
-
-  `shipyard-serve` is built from the Shipyard repo with `npm run build:serve`
-  (output: `src-tauri/target/release/shipyard-serve`). The folder is the one
-  the user opened in Shipyard; ask if you don't know it. It's safe to run while
-  the desktop app has the same folder open: the app picks up changed files.
-
-Then check the connection: `python3 scripts/shipyard.py info`.
-
-If neither is possible, read and edit the files directly following
-`references/format.md`. Reading is always safe; for writes, follow that
-file's rules exactly.
+The desktop app can stay open on the same folder: it picks up changed files
+when a view is reopened. If `shipyard-serve` can't be found, the error says how
+to install it; as a last resort read and edit the files directly following
+`references/format.md` (reading is always safe; for writes, follow that file's
+rules exactly).
 
 ### 2. Look before you change
 
 ```bash
-S="python3 scripts/shipyard.py"        # path is relative to this skill
+S=shipyard-cli               # or: S="python3 scripts/shipyard.py"
 $S tree                     # workspaces › projects › boards, with ids
 $S board "Sprint Board"     # columns and their tasks, in order
 $S task task-36847f1b36c2   # one task: notes, subtasks, column
@@ -95,8 +89,8 @@ $S delete task <id> --yes
 
 Long text (`--notes`, `--append-notes`, `--description`, `--data`) can be
 `-` to read stdin, or `@file.md` to read a file that exists (other text that
-starts with `@` is kept as is; write `@@` for a literal leading `@`). Deadlines are `YYYY-MM-DD` (stored as the end of that day, local
-time). Statuses: `To Do`, `In Progress` and `Done` are built in; any other
+starts with `@` is kept as is; write `@@` for a literal leading `@`).
+Deadlines are `YYYY-MM-DD` (stored as the end of that day, local time). Statuses: `To Do`, `In Progress` and `Done` are built in; any other
 name is created as a status on that board.
 
 For anything not covered, `$S raw <operation> --table <t> --id <id> --data '<json>'`
@@ -117,17 +111,16 @@ sends a query directly. Operations: `findAll`, `findById`, `create`, `update`,
 - **Notes are Markdown.** Headings, lists, `- [ ]` checklists, code, links and
   images work, plus `++underline++`, `==highlight==` and `[[Wiki Link]]`. Use
   `--append-notes` to add to notes without losing what's there.
-- **Shares are plain HTTP.** Bind `shipyard-serve` to `127.0.0.1` unless the user
-  wants it on the network, and don't print or store the token anywhere it
-  wasn't already. Stop any server you started when you're done.
+- **Don't expose tokens.** Remote shares are plain HTTP with a bearer token;
+  don't print or store a token anywhere it wasn't already.
 - **Report what changed**, with names and ids, so the user can find it in the app.
   Open views refresh when the user next opens them.
 
 ## Typical requests
 
 - *"What's on my plate this week?"* → `due --days 7` (`--days 0` = today and
-  overdue; tasks with status Done or in a column named Done are left out), group by board, call out
-  overdue items first.
+  overdue; tasks with status Done or in a column named Done are left out),
+  group by board, call out overdue items first.
 - *"Plan out feature X"* → `tree` to find the project, create or pick a board,
   add tasks with subtasks and deadlines, then show the result with `board`.
 - *"Status report for project Y"* → `tree --json` for its boards, `board --json`
