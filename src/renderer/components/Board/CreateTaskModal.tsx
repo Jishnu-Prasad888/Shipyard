@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { useEscapeToClose } from '../../hooks/useEscapeToClose'
 import { ink } from '../../lib/ink'
 import { X, Plus } from 'lucide-react'
 import { useResizableDialog } from '../../hooks/useResizableDialog'
@@ -23,6 +24,7 @@ const PRESET_COLORS = [
 ]
 
 export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({ onClose, onCreate, boardId }) => {
+  useEscapeToClose(onClose)
   const { modalStyle, handleResizeStart, resetSize, shouldIgnoreOverlayClick } = useResizableDialog(
     {
       storageKey: 'shipyard:modal:create-task',

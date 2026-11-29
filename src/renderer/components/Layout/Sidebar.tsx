@@ -1,17 +1,24 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { ink } from '../../lib/ink'
 import {
-  Calendar,
-  ChevronDown,
+  CalendarDays,
   ChevronRight,
   Edit2,
   Folder,
   FolderKanban,
-  GripVertical,
+  FolderPlus,
   Home,
   KanbanSquare,
-  Palette,
+  Keyboard,
+  Moon,
+  MoreHorizontal,
+  PanelLeftClose,
   Plus,
+  Search,
+  Settings,
+  ShipWheel,
+  Sun,
   Trash2,
   X
 } from 'lucide-react'
@@ -29,17 +36,29 @@ import {
 } from '@dnd-kit/core'
 import { ProjectModal } from '../Projects/ProjectModal'
 import { canMoveWorkspace } from '../../lib/hierarchy'
+import type { RootState } from '../../store'
+import { effectiveKeyboardShortcuts, shortcutTitle, strokesFor } from '../../lib/keyboardShortcuts'
+import {
+  openCommandPalette,
+  openQuickCreate,
+  openSettings,
+  openShortcutsHelp
+} from '../../lib/overlays'
+import { runAppAction } from '../../lib/navigation'
+import { Keys } from '../common/Keys'
 
 interface SidebarProps {
   onSelectProject: (projectId: string) => void
   selectedProjectId: string | null
-  onSelectBoard: (boardId: string) => void
+  onSelectBoard: (boardId: string, projectId: string) => void
   selectedBoardId: string | null
   onGoHome: () => void
   isHome: boolean
   onOpenCalendar: () => void
   isCalendar: boolean
-  searchQuery?: string
+  onSelectWorkspace: (workspaceId: string) => void
+  selectedWorkspaceId?: string | null
+  onCollapse: () => void
   onDataChange?: () => void
 }
 
@@ -51,19 +70,21 @@ type MenuTarget = {
 }
 
 const COLORS = [
+  '#4f46e5',
   '#2563eb',
   '#0891b2',
-  '#7c3aed',
   '#059669',
+  '#65a30d',
   '#d97706',
   '#dc2626',
   '#db2777',
-  '#0f172a'
+  '#7c3aed',
+  '#52525b'
 ]
 
 const MIN_WIDTH = 220
 const MAX_WIDTH = 420
-const DEFAULT_WIDTH = 280
+const DEFAULT_WIDTH = 264
 
 const readStoredExpansion = (): string[] | null => {
   try {
@@ -74,6 +95,8 @@ const readStoredExpansion = (): string[] | null => {
   }
 }
 
+const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() || path
+
 export const Sidebar: React.FC<SidebarProps> = ({
   onSelectProject,
   selectedProjectId,
@@ -83,9 +106,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isHome,
   onOpenCalendar,
   isCalendar,
-  searchQuery = '',
+  onSelectWorkspace,
+  selectedWorkspaceId,
+  onCollapse,
   onDataChange
 }) => {
+  const settings = useSelector((state: RootState) => state.settings)
+  const shortcuts = useMemo(
+    () => effectiveKeyboardShortcuts(settings.keyboardShortcuts),
+    [settings.keyboardShortcuts]
+  )
+  const isDark = (settings.colorMode || settings.theme) === 'dark'
   const [width, setWidth] = useState(() => {
     const storedWidth = Number(localStorage.getItem('shipyard:sidebar-width'))
     return Number.isFinite(storedWidth) && storedWidth > 0
@@ -95,8 +126,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const resizeCleanupRef = useRef<(() => void) | null>(null)
   const [projects, setProjects] = useState<any[]>([])
   const [workspaces, setWorkspaces] = useState<any[]>([])
-  // Expanded workspaces are remembered; on first run every workspace starts
-  // open so projects are visible without hunting for them.
+  const [boards, setBoards] = useState<any[]>([])
+  const [sourceLabel, setSourceLabel] = useState<string>('')
+  // Expanded workspaces and projects are remembered; on first run every
+  // workspace starts open so projects are visible without hunting for them.
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(readStoredExpansion() || []))
   const expandAllOnLoad = useRef(readStoredExpansion() === null)
   useEffect(() => {
@@ -114,33 +147,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [targetWorkspaceId, setTargetWorkspaceId] = useState<string | null>(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }))
 
-  const matchesSearch = (value: string) => value.toLowerCase().includes(searchQuery.toLowerCase())
-  const projectsForWorkspace = (workspaceId: string | null, filter = true) =>
-    projects.filter(
-      (project) =>
-        (workspaceId ? project.workspaceId === workspaceId : !project.workspaceId) &&
-        (!filter || !searchQuery || matchesSearch(project.name))
+  const toggle = (id: string): void =>
+    setExpanded((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  const projectsForWorkspace = (workspaceId: string | null) =>
+    projects.filter((project) =>
+      workspaceId ? project.workspaceId === workspaceId : !project.workspaceId
     )
 
-  const workspaceMatches = (workspaceId: string, matchingIds?: Set<string>): boolean => {
-    const workspace = workspaces.find((candidate) => candidate.id === workspaceId)
-    if (!workspace) return false
-    const childMatches = workspaces
-      .filter((candidate) => candidate.parentWorkspaceId === workspaceId)
-      .some((child) => workspaceMatches(child.id, matchingIds))
-    const matches =
-      matchesSearch(workspace.name) || projectsForWorkspace(workspaceId).length > 0 || childMatches
-    if (matches) matchingIds?.add(workspaceId)
-    return matches
-  }
-
   const loadData = async () => {
-    const [projectRows, workspaceRows] = await Promise.all([
+    const [projectRows, workspaceRows, boardRows] = await Promise.all([
       window.electron.db.findAll('projects'),
-      window.electron.db.findAll('workspaces')
+      window.electron.db.findAll('workspaces'),
+      window.electron.db.findAll('boards')
     ])
     setProjects(projectRows)
     setWorkspaces(workspaceRows)
+    setBoards(boardRows)
     if (expandAllOnLoad.current) {
       expandAllOnLoad.current = false
       setExpanded(new Set(workspaceRows.map((workspace: { id: string }) => workspace.id)))
@@ -151,8 +179,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
     void loadData()
     const reload = () => void loadData()
     window.addEventListener('reload-projects', reload)
+    window.electron.source
+      .status()
+      .then((status) => {
+        const active = status?.active
+        if (!active) return
+        setSourceLabel(
+          active.label ||
+            (active.kind === 'local' ? folderName(active.path) : `Shared · ${active.address}`)
+        )
+      })
+      .catch(() => undefined)
     return () => window.removeEventListener('reload-projects', reload)
   }, [])
+
+  // Reveal where you are: open the selected project's workspaces and the
+  // project itself, so the highlighted row is always visible.
+  useEffect(() => {
+    if (!selectedProjectId) return
+    const project = projects.find((candidate) => candidate.id === selectedProjectId)
+    if (!project) return
+    const toOpen: string[] = [`project:${project.id}`]
+    const seen = new Set<string>()
+    let workspace = workspaces.find((candidate) => candidate.id === project.workspaceId)
+    while (workspace && !seen.has(workspace.id)) {
+      seen.add(workspace.id)
+      toOpen.push(workspace.id)
+      workspace = workspaces.find((candidate) => candidate.id === workspace.parentWorkspaceId)
+    }
+    setExpanded((previous) =>
+      toOpen.every((id) => previous.has(id)) ? previous : new Set([...previous, ...toOpen])
+    )
+  }, [selectedProjectId, projects, workspaces])
+
+  useEffect(() => {
+    window.setTimeout(() => {
+      document.querySelector('[data-sidebar-current="true"]')?.scrollIntoView({ block: 'nearest' })
+    }, 50)
+  }, [selectedProjectId, selectedBoardId])
 
   useEffect(() => {
     localStorage.setItem('shipyard:sidebar-width', String(width))
@@ -197,37 +261,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       if (event.target instanceof Element && event.target.closest('.context-menu')) return
       setMenu(null)
     }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenu(null)
+    }
     window.addEventListener('click', close)
+    window.addEventListener('keydown', closeOnEscape)
     window.addEventListener('contextmenu', closeContextMenu, { capture: true })
     return () => {
       window.removeEventListener('click', close)
+      window.removeEventListener('keydown', closeOnEscape)
       window.removeEventListener('contextmenu', closeContextMenu, { capture: true })
     }
   }, [])
-
-  useEffect(() => {
-    if (!searchQuery) return
-    const query = searchQuery.toLowerCase()
-    const matchingIds = new Set<string>()
-    const checkWorkspace = (workspaceId: string): boolean => {
-      const workspace = workspaces.find((candidate) => candidate.id === workspaceId)
-      if (!workspace) return false
-      const childMatches = workspaces
-        .filter((candidate) => candidate.parentWorkspaceId === workspaceId)
-        .some((child) => checkWorkspace(child.id))
-      const matches =
-        workspace.name.toLowerCase().includes(query) ||
-        projects.some(
-          (project) =>
-            project.workspaceId === workspaceId && project.name.toLowerCase().includes(query)
-        ) ||
-        childMatches
-      if (matches) matchingIds.add(workspaceId)
-      return matches
-    }
-    workspaces.forEach((workspace) => checkWorkspace(workspace.id))
-    setExpanded((previous) => new Set([...previous, ...matchingIds]))
-  }, [searchQuery, workspaces, projects])
 
   const refresh = async () => {
     await loadData()
@@ -235,7 +280,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }
 
   const createProject = async (data: any) => {
-    await window.electron.db.create('projects', {
+    const created = await window.electron.db.create('projects', {
       ...data,
       workspaceId: targetWorkspaceId,
       boardIds: JSON.stringify([]),
@@ -248,6 +293,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       setExpanded((previous) => new Set(previous).add(targetWorkspaceId))
     }
     await refresh()
+    if (created?.id) onSelectProject(created.id)
   }
 
   const updateProject = async (data: any) => {
@@ -265,7 +311,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (!workspaceName.trim()) return
     await window.electron.db.create('workspaces', {
       name: workspaceName.trim(),
-      color: '#2563eb',
+      color: '#4f46e5',
       parentWorkspaceId: targetWorkspaceId,
       createdAt: Date.now()
     })
@@ -280,7 +326,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const deleteProject = async (projectId: string) => {
     const project = await window.electron.db.findById('projects', projectId)
-    const [boards, columns, tasks, subtasks, statuses, connections] = await Promise.all([
+    const [allBoards, columns, tasks, subtasks, statuses, connections] = await Promise.all([
       window.electron.db.findAll('boards'),
       window.electron.db.findAll('columns'),
       window.electron.db.findAll('tasks'),
@@ -288,7 +334,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       window.electron.db.findAll('statuses'),
       window.electron.db.findAll('connections')
     ])
-    const projectBoards = boards.filter((board: any) => board.projectId === projectId)
+    const projectBoards = allBoards.filter((board: any) => board.projectId === projectId)
     const boardIds = new Set(projectBoards.map((board: any) => board.id))
     const projectColumns = columns.filter((column: any) => boardIds.has(column.boardId))
     const columnIds = new Set(projectColumns.map((column: any) => column.id))
@@ -304,6 +350,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
     await window.electron.db.delete('projects', projectId)
     setMenu(null)
+    if (selectedProjectId === projectId) onGoHome()
     await refresh()
     window.dispatchEvent(
       new CustomEvent('show-toast', {
@@ -424,7 +471,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
     if (activeType === 'workspace-item') {
       const workspaceId = String(active.data.current?.workspaceId)
-      // Let go over its own row: nothing to do.
       if (String(over.id) === workspaceId) return
       if (overType === 'workspace-root') await moveWorkspace(workspaceId, null)
       else if (overType === 'workspace' && over.id !== 'unassigned')
@@ -435,7 +481,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const openMenu = (event: React.MouseEvent, type: MenuTarget['type'], id: string | null) => {
     event.preventDefault()
     event.stopPropagation()
-    setMenu({ x: event.clientX, y: event.clientY, type, id })
+    // From a "⋯" button, open under the button rather than at the pointer.
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    const fromButton = event.type === 'click'
+    setMenu({
+      x: fromButton ? rect.left : event.clientX,
+      y: fromButton ? rect.bottom + 4 : event.clientY,
+      type,
+      id
+    })
   }
 
   const changeColor = async (color: string) => {
@@ -449,54 +503,75 @@ export const Sidebar: React.FC<SidebarProps> = ({
     await refresh()
   }
 
+  const newProjectIn = (workspaceId: string | null) => {
+    setTargetWorkspaceId(workspaceId)
+    setShowProjectModal(true)
+    setMenu(null)
+  }
+
+  const newWorkspaceIn = (workspaceId: string | null) => {
+    setTargetWorkspaceId(workspaceId)
+    setShowWorkspaceModal(true)
+    setMenu(null)
+  }
+
+  const renderProject = (project: any, depth: number) => {
+    const projectBoards = boards.filter((board) => board.projectId === project.id)
+    const open = expanded.has(`project:${project.id}`)
+    return (
+      <ProjectRow
+        key={project.id}
+        project={project}
+        boards={projectBoards}
+        depth={depth}
+        expanded={open}
+        onToggle={() => toggle(`project:${project.id}`)}
+        selected={selectedProjectId === project.id && !selectedBoardId}
+        selectedBoardId={selectedBoardId}
+        onSelect={(id) => {
+          onSelectProject(id)
+          if (!open) toggle(`project:${project.id}`)
+        }}
+        onSelectBoard={(boardId) => onSelectBoard(boardId, project.id)}
+        onMenu={(event) => openMenu(event, 'project', project.id)}
+      />
+    )
+  }
+
   const renderWorkspaces = (parentWorkspaceId: string | null = null, depth = 0): React.ReactNode =>
     workspaces
       .filter((workspace) => (workspace.parentWorkspaceId || null) === parentWorkspaceId)
-      .filter((workspace) => !searchQuery || workspaceMatches(workspace.id))
       .map((workspace) => {
         const isExpanded = expanded.has(workspace.id)
         const workspaceProjects = projectsForWorkspace(workspace.id)
-        const childWorkspaces = workspaces
-          .filter((candidate) => candidate.parentWorkspaceId === workspace.id)
-          .filter((candidate) => !searchQuery || workspaceMatches(candidate.id))
+        const childWorkspaces = workspaces.filter(
+          (candidate) => candidate.parentWorkspaceId === workspace.id
+        )
         return (
           <div key={workspace.id}>
             <WorkspaceRow
               workspace={workspace}
               depth={depth}
+              count={workspaceProjects.length}
               expanded={isExpanded}
-              onToggle={() =>
-                setExpanded((previous) => {
-                  const next = new Set(previous)
-                  if (next.has(workspace.id)) next.delete(workspace.id)
-                  else next.add(workspace.id)
-                  return next
-                })
-              }
-              onContextMenu={(event) => openMenu(event, 'workspace', workspace.id)}
+              selected={selectedWorkspaceId === workspace.id}
+              onToggle={() => toggle(workspace.id)}
+              onOpen={() => onSelectWorkspace(workspace.id)}
+              onAddProject={() => newProjectIn(workspace.id)}
+              onMenu={(event) => openMenu(event, 'workspace', workspace.id)}
             />
             {isExpanded && (
-              <div className="space-y-1 mt-1">
+              <div>
                 {renderWorkspaces(workspace.id, depth + 1)}
-                {workspaceProjects.map((project) => (
-                  <ProjectRow
-                    key={project.id}
-                    project={project}
-                    depth={depth + 1}
-                    selected={selectedProjectId === project.id}
-                    selectedBoardId={selectedBoardId}
-                    onSelect={onSelectProject}
-                    onSelectBoard={onSelectBoard}
-                    onContextMenu={(event) => openMenu(event, 'project', project.id)}
-                  />
-                ))}
+                {workspaceProjects.map((project) => renderProject(project, depth + 1))}
                 {childWorkspaces.length === 0 && workspaceProjects.length === 0 && (
-                  <p
-                    className="px-4 py-1 text-xs font-bold uppercase tracking-wider on-sidebar-muted"
-                    style={{ paddingLeft: `${(depth + 1) * 0.75 + 1}rem` }}
+                  <button
+                    onClick={() => newProjectIn(workspace.id)}
+                    className="nav-item w-full text-xs on-sidebar-muted"
+                    style={{ paddingLeft: `${(depth + 1) * 14 + 26}px` }}
                   >
-                    Empty
-                  </p>
+                    <Plus className="w-3.5 h-3.5" /> Add a project
+                  </button>
                 )}
               </div>
             )}
@@ -505,58 +580,89 @@ export const Sidebar: React.FC<SidebarProps> = ({
       })
 
   const unassigned = projectsForWorkspace(null)
+  const shortcutHint = (action: Parameters<typeof strokesFor>[1]) => {
+    const strokes = strokesFor(shortcuts, action)
+    return strokes ? <Keys strokes={strokes} /> : null
+  }
 
   return (
     <aside
-      className="aero-sidebar relative flex flex-col h-full z-10 overflow-visible border-r"
+      className="relative flex flex-col h-full z-10 shrink-0 border-r select-none"
       style={{
         width,
         minWidth: MIN_WIDTH,
         maxWidth: MAX_WIDTH,
         background: 'var(--color-sidebar)',
-        borderColor: 'var(--color-border-strong)',
-        boxShadow: 'var(--shadow-brutal)'
+        borderColor: 'var(--color-border)'
       }}
+      aria-label="Sidebar"
     >
-      <div className="brutal-accent" />
-      <div className="p-4 pb-3 border-b" style={{ borderColor: 'var(--color-sidebar-divider)' }}>
-        <NavButton
-          active={isHome}
+      {/* Brand + open folder */}
+      <div className="flex items-center gap-2.5 px-3 h-12 shrink-0">
+        <div
+          className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+          style={{ background: 'var(--color-primary)', color: 'var(--color-on-primary)' }}
+        >
+          <ShipWheel className="w-4 h-4" strokeWidth={2.25} />
+        </div>
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="text-[13px] font-semibold on-sidebar">Shipyard</div>
+          {sourceLabel && (
+            <div className="text-[11px] truncate on-sidebar-muted" title={sourceLabel}>
+              {sourceLabel}
+            </div>
+          )}
+        </div>
+        <button
+          onClick={onCollapse}
+          className="aero-icon-button p-1.5"
+          title={`Hide sidebar ${shortcutTitle(strokesFor(shortcuts, 'toggleSidebar'))}`.trim()}
+          aria-label="Hide sidebar"
+        >
+          <PanelLeftClose className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Search and create */}
+      <div className="px-2 pb-2 space-y-0.5 shrink-0">
+        <button
+          onClick={openCommandPalette}
+          className="w-full flex items-center gap-2 px-2 h-8 text-[13px] border mb-1.5"
+          style={{
+            background: 'var(--color-surface)',
+            borderColor: 'var(--color-border)',
+            borderRadius: 'var(--radius-sm)',
+            color: 'var(--color-sidebar-foreground-muted)',
+            boxShadow: 'var(--shadow-control)'
+          }}
+        >
+          <Search className="w-4 h-4" />
+          <span className="flex-1 text-left">Search…</span>
+          {shortcutHint('commandPalette')}
+        </button>
+        <button onClick={() => openQuickCreate(null)} className="nav-item w-full">
+          <Plus className="w-4 h-4 on-sidebar-muted" />
+          <span className="flex-1 text-left">New…</span>
+          <span className="opacity-80">{shortcutHint('quickCreate')}</span>
+        </button>
+        <button
           onClick={onGoHome}
-          icon={<Home className="w-4 h-4" />}
-          label="Workspace Overview"
-        />
-        <NavButton
-          active={isCalendar}
+          className={`nav-item w-full ${isHome && !selectedWorkspaceId ? 'active' : ''}`}
+        >
+          <Home className="w-4 h-4 on-sidebar-muted" />
+          <span className="flex-1 text-left">Overview</span>
+        </button>
+        <button
           onClick={onOpenCalendar}
-          icon={<Calendar className="w-4 h-4" />}
-          label="Project Calendar"
-        />
-      </div>
-      <div
-        className="p-4 border-b space-y-2"
-        style={{ borderColor: 'var(--color-sidebar-divider)' }}
-      >
-        <button
-          onClick={() => {
-            setTargetWorkspaceId(null)
-            setShowProjectModal(true)
-          }}
-          className="btn-primary w-full text-xs uppercase tracking-wider"
+          className={`nav-item w-full ${isCalendar ? 'active' : ''}`}
         >
-          <Plus className="w-4 h-4" /> Create Project
-        </button>
-        <button
-          onClick={() => {
-            setTargetWorkspaceId(null)
-            setShowWorkspaceModal(true)
-          }}
-          className="aero-icon-button w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold on-sidebar"
-        >
-          <Folder className="w-4 h-4" /> Create Workspace
+          <CalendarDays className="w-4 h-4 on-sidebar-muted" />
+          <span className="flex-1 text-left">Calendar</span>
         </button>
       </div>
-      <div className="flex-1 overflow-auto px-3 py-4 space-y-2">
+
+      {/* Tree */}
+      <div className="flex-1 overflow-y-auto px-2 pb-3">
         <DndContext
           sensors={sensors}
           collisionDetection={pointerWithin}
@@ -565,73 +671,98 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onDragEnd={handleDragEnd}
           onDragCancel={() => setDraggingType(null)}
         >
+          <SectionHeader
+            label="Workspaces"
+            onAdd={() => newWorkspaceIn(null)}
+            addLabel="New workspace"
+          />
+          {workspaces.length === 0 && (
+            <button
+              onClick={() => newWorkspaceIn(null)}
+              className="nav-item w-full text-xs on-sidebar-muted"
+            >
+              <FolderPlus className="w-3.5 h-3.5" /> Group projects into a workspace
+            </button>
+          )}
           {renderWorkspaces()}
-          {/* Below the tree so showing it never shifts the rows being dropped on. */}
           {draggingType === 'workspace' && <WorkspaceRootDropZone />}
+
           <UnassignedDropZone
-            projects={unassigned}
             onContextMenu={(event) => openMenu(event, 'unassigned', null)}
+            onAdd={() => newProjectIn(null)}
+            dragging={draggingType === 'project'}
           >
-            {unassigned.map((project) => (
-              <ProjectRow
-                key={project.id}
-                project={project}
-                depth={0}
-                selected={selectedProjectId === project.id}
-                selectedBoardId={selectedBoardId}
-                onSelect={onSelectProject}
-                onSelectBoard={onSelectBoard}
-                onContextMenu={(event) => openMenu(event, 'project', project.id)}
-              />
-            ))}
+            {unassigned.map((project) => renderProject(project, 0))}
+            {!unassigned.length && (
+              <p className="px-2 py-1 text-xs on-sidebar-muted">
+                {draggingType === 'project'
+                  ? 'Drop here to remove from its workspace'
+                  : 'Projects outside any workspace appear here.'}
+              </p>
+            )}
           </UnassignedDropZone>
         </DndContext>
       </div>
 
+      {/* Footer */}
+      <div
+        className="flex items-center gap-1 px-2 py-2 border-t shrink-0"
+        style={{ borderColor: 'var(--color-sidebar-divider)' }}
+      >
+        <button
+          onClick={() => openSettings()}
+          className="nav-item flex-1"
+          title={`Settings ${shortcutTitle(strokesFor(shortcuts, 'openSettings'))}`.trim()}
+        >
+          <Settings className="w-4 h-4 on-sidebar-muted" />
+          Settings
+        </button>
+        <button
+          onClick={openShortcutsHelp}
+          className="aero-icon-button p-1.5"
+          title={`Keyboard shortcuts ${shortcutTitle(strokesFor(shortcuts, 'showShortcuts'))}`.trim()}
+          aria-label="Keyboard shortcuts"
+        >
+          <Keyboard className="w-4 h-4" />
+        </button>
+        <button
+          onClick={() => runAppAction('toggleTheme')}
+          className="aero-icon-button p-1.5"
+          title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+        >
+          {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+        </button>
+      </div>
+
       {menu && (
         <div
-          className="context-menu fixed z-50 min-w-[200px] animate-brutal-in"
-          style={{ top: Math.min(menu.y, window.innerHeight - 290), left: menu.x }}
+          className="context-menu fixed z-50 min-w-[210px] animate-brutal-in"
+          style={{
+            top: Math.min(menu.y, window.innerHeight - 300),
+            left: Math.min(menu.x, window.innerWidth - 230)
+          }}
           onClick={(event) => event.stopPropagation()}
+          role="menu"
         >
-          <div
-            className="px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-on-primary)] border-b"
-            style={{
-              background: 'var(--color-primary)',
-              borderColor: 'var(--color-border-strong)'
-            }}
-          >
-            {menu.type} Options
-          </div>
           {(menu.type === 'workspace' || menu.type === 'unassigned') && (
-            <button
-              className="context-menu-item"
-              onClick={() => {
-                setTargetWorkspaceId(menu.id)
-                setShowProjectModal(true)
-                setMenu(null)
-              }}
-            >
-              <Plus className="w-4 h-4" /> Create Project
+            <button className="context-menu-item" onClick={() => newProjectIn(menu.id)}>
+              <Plus className="w-4 h-4" /> New project
             </button>
           )}
           {menu.type === 'workspace' && (
             <>
+              <button className="context-menu-item" onClick={() => newWorkspaceIn(menu.id)}>
+                <FolderPlus className="w-4 h-4" /> New sub-workspace
+              </button>
               <button
                 className="context-menu-item"
                 onClick={() => {
-                  setTargetWorkspaceId(menu.id)
-                  setShowWorkspaceModal(true)
+                  if (menu.id) onSelectWorkspace(menu.id)
                   setMenu(null)
                 }}
               >
-                <Folder className="w-4 h-4" /> Create Workspace
-              </button>
-              <button
-                className="context-menu-item danger"
-                onClick={() => menu.id && deleteWorkspace(menu.id)}
-              >
-                <Trash2 className="w-4 h-4" /> Delete Workspace
+                <Folder className="w-4 h-4" /> Open overview
               </button>
             </>
           )}
@@ -640,24 +771,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 className="context-menu-item"
                 onClick={() => {
+                  if (menu.id) onSelectProject(menu.id)
+                  setMenu(null)
+                }}
+              >
+                <FolderKanban className="w-4 h-4" /> Open project
+              </button>
+              <button
+                className="context-menu-item"
+                onClick={() => {
                   setEditingProject(projects.find((project) => project.id === menu.id))
                   setMenu(null)
                 }}
               >
-                <Edit2 className="w-4 h-4" /> Edit Project
-              </button>
-              <button
-                className="context-menu-item danger"
-                onClick={() => menu.id && deleteProject(menu.id)}
-              >
-                <Trash2 className="w-4 h-4" /> Delete Project
+                <Edit2 className="w-4 h-4" /> Edit project
               </button>
             </>
           )}
           {(menu.type === 'workspace' || menu.type === 'project') && (
-            <div className="px-4 py-3 border-t-2" style={{ borderColor: 'var(--color-border)' }}>
-              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider mb-2">
-                <Palette className="w-3.5 h-3.5" />
+            <div
+              className="px-2.5 py-2 my-1 border-y"
+              style={{ borderColor: 'var(--color-border)' }}
+            >
+              <div
+                className="text-[11px] font-medium mb-1.5"
+                style={{ color: 'var(--color-muted)' }}
+              >
                 Color
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -665,13 +804,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     key={color}
                     onClick={() => changeColor(color)}
-                    className="w-6 h-6 border-2 hover:scale-110 transition-transform"
-                    style={{ backgroundColor: color, borderColor: 'var(--color-border-strong)' }}
+                    className="w-5 h-5 rounded-full hover:scale-110 transition-transform"
+                    style={{ backgroundColor: color }}
                     aria-label={`Set color ${color}`}
                   />
                 ))}
               </div>
             </div>
+          )}
+          {menu.type === 'workspace' && (
+            <button
+              className="context-menu-item danger"
+              onClick={() => menu.id && deleteWorkspace(menu.id)}
+            >
+              <Trash2 className="w-4 h-4" /> Delete workspace
+            </button>
+          )}
+          {menu.type === 'project' && (
+            <button
+              className="context-menu-item danger"
+              onClick={() => menu.id && deleteProject(menu.id)}
+            >
+              <Trash2 className="w-4 h-4" /> Delete project
+            </button>
           )}
         </div>
       )}
@@ -695,40 +850,48 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
       {showWorkspaceModal && (
         <div
-          className="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
+          className="fixed inset-0 flex items-center justify-center z-50 animate-fade-in"
+          style={{ background: 'rgb(0 0 0 / 0.32)' }}
           onClick={() => setShowWorkspaceModal(false)}
         >
           <form
-            className="aero-window w-full max-w-sm surface p-5 space-y-4"
+            className="aero-window w-full max-w-sm p-5 space-y-4"
             onSubmit={createWorkspace}
             onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.key === 'Escape' && setShowWorkspaceModal(false)}
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">Create Workspace</h2>
-              <button type="button" onClick={() => setShowWorkspaceModal(false)}>
+              <h2 className="text-[15px] font-semibold">
+                {targetWorkspaceId ? 'New sub-workspace' : 'New workspace'}
+              </h2>
+              <button
+                type="button"
+                className="aero-icon-button p-1"
+                onClick={() => setShowWorkspaceModal(false)}
+                aria-label="Close"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <p className="text-xs" style={{ color: 'var(--color-muted)' }}>
+              Workspaces group related projects, like “Clients” or “Side projects”.
+            </p>
             <input
               autoFocus
               value={workspaceName}
               onChange={(event) => setWorkspaceName(event.target.value)}
               placeholder="Workspace name"
-              className="aero-input w-full px-3 py-2 bg-transparent"
+              className="aero-input w-full px-3 py-2 text-sm"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                className="btn-secondary text-xs"
+                className="btn-secondary"
                 onClick={() => setShowWorkspaceModal(false)}
               >
                 Cancel
               </button>
-              <button
-                type="submit"
-                className="btn-primary text-xs"
-                disabled={!workspaceName.trim()}
-              >
+              <button type="submit" className="btn-primary" disabled={!workspaceName.trim()}>
                 Create
               </button>
             </div>
@@ -736,54 +899,129 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
-      <button
-        type="button"
+      <div
         onMouseDown={handleResizeStart}
-        className="absolute top-0 -right-1 h-full w-3 cursor-ew-resize z-30"
-        aria-label="Resize sidebar"
+        className="absolute top-0 -right-1 h-full w-2 cursor-ew-resize z-30"
+        aria-hidden="true"
         title="Drag to resize sidebar"
       />
     </aside>
   )
 }
 
-const NavButton = ({
-  active,
-  onClick,
-  icon,
-  label
+const SectionHeader = ({
+  label,
+  onAdd,
+  addLabel
 }: {
-  active: boolean
-  onClick: () => void
-  icon: React.ReactNode
   label: string
+  onAdd?: () => void
+  addLabel?: string
 }) => (
-  <button
-    onClick={onClick}
-    className="nav-item w-full flex items-center gap-2 px-3 py-2 mt-2 text-xs"
-    style={{
-      borderColor: active ? 'var(--color-primary)' : 'var(--color-sidebar-divider)',
-      background: active ? 'var(--color-primary)' : 'var(--color-sidebar-tile)',
-      color: active ? 'var(--color-on-primary)' : 'var(--color-sidebar-foreground)'
+  <div className="group flex items-center justify-between px-2 pt-3 pb-1">
+    <span className="section-label" style={{ color: 'var(--color-sidebar-section)' }}>
+      {label}
+    </span>
+    {onAdd && (
+      <button
+        onClick={onAdd}
+        className="aero-icon-button p-0.5 opacity-0 group-hover:opacity-100 focus:opacity-100"
+        title={addLabel}
+        aria-label={addLabel}
+      >
+        <Plus className="w-3.5 h-3.5" />
+      </button>
+    )}
+  </div>
+)
+
+const RowActions = ({ children }: { children: React.ReactNode }) => (
+  <span className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5 shrink-0">
+    {children}
+  </span>
+)
+
+const RowIconButton = ({
+  onClick,
+  label,
+  children
+}: {
+  onClick: (event: React.MouseEvent) => void
+  label: string
+  children: React.ReactNode
+}) => (
+  <span
+    role="button"
+    tabIndex={0}
+    onPointerDown={(event) => event.stopPropagation()}
+    onClick={(event) => {
+      event.stopPropagation()
+      onClick(event)
     }}
+    onKeyDown={(event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        event.stopPropagation()
+        onClick(event as unknown as React.MouseEvent)
+      }
+    }}
+    className="p-0.5 rounded on-sidebar-muted hover-on-sidebar"
+    style={{ lineHeight: 0 }}
+    title={label}
+    aria-label={label}
   >
-    {icon}
-    <span className="flex-1 text-left">{label}</span>
-  </button>
+    {children}
+  </span>
+)
+
+const Chevron = ({
+  open,
+  onToggle,
+  hidden
+}: {
+  open: boolean
+  onToggle: () => void
+  hidden?: boolean
+}) => (
+  <span
+    role="button"
+    tabIndex={-1}
+    aria-label={open ? 'Collapse' : 'Expand'}
+    onPointerDown={(event) => event.stopPropagation()}
+    onClick={(event) => {
+      event.stopPropagation()
+      onToggle()
+    }}
+    className="w-4 h-4 flex items-center justify-center shrink-0 rounded on-sidebar-muted hover-on-sidebar"
+    style={{ visibility: hidden ? 'hidden' : undefined }}
+  >
+    <ChevronRight
+      className="w-3.5 h-3.5 transition-transform duration-100"
+      style={{ transform: open ? 'rotate(90deg)' : undefined }}
+    />
+  </span>
 )
 
 const WorkspaceRow = ({
   workspace,
   depth,
+  count,
   expanded,
+  selected,
   onToggle,
-  onContextMenu
+  onOpen,
+  onAddProject,
+  onMenu
 }: {
   workspace: any
   depth: number
+  count: number
   expanded: boolean
+  selected: boolean
   onToggle: () => void
-  onContextMenu: (event: React.MouseEvent) => void
+  onOpen: () => void
+  onAddProject: () => void
+  onMenu: (event: React.MouseEvent) => void
 }) => {
   const { isOver, setNodeRef } = useDroppable({ id: workspace.id, data: { type: 'workspace' } })
   const {
@@ -801,35 +1039,48 @@ const WorkspaceRow = ({
         setNodeRef(node)
         setDragRef(node)
       }}
-      className={`flex ${isDragging ? 'opacity-40' : ''}`}
-      onContextMenu={onContextMenu}
-      style={{
-        background: isOver && !isDragging ? 'rgba(95,182,255,0.2)' : undefined,
-        borderRadius: 6
-      }}
+      className={isDragging ? 'opacity-40' : ''}
+      onContextMenu={onMenu}
     >
-      <button
-        onClick={onToggle}
-        className="nav-item flex-1 min-w-0"
-        style={{ paddingLeft: `${depth * 12 + 8}px` }}
-      >
-        {expanded ? (
-          <ChevronDown className="w-3.5 h-3.5" />
-        ) : (
-          <ChevronRight className="w-3.5 h-3.5" />
-        )}
-        <Folder className="w-4 h-4" style={{ color: ink(workspace.color, '#2563eb') }} />
-        <span className="truncate">{workspace.name}</span>
-      </button>
-      <button
+      <div
         {...listeners}
         {...attributes}
-        className="px-1.5 on-sidebar-muted hover-on-sidebar cursor-grab"
-        title="Drag onto another workspace to nest it"
-        aria-label={`Move workspace ${workspace.name}`}
+        role="treeitem"
+        aria-expanded={expanded}
+        tabIndex={0}
+        onClick={onToggle}
+        onDoubleClick={onOpen}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') onOpen()
+          else if (event.key === 'ArrowRight' && !expanded) onToggle()
+          else if (event.key === 'ArrowLeft' && expanded) onToggle()
+        }}
+        className={`group nav-item w-full ${selected ? 'active' : ''}`}
+        style={{
+          paddingLeft: `${depth * 14 + 4}px`,
+          outline: isOver && !isDragging ? '2px solid var(--color-primary)' : undefined,
+          outlineOffset: -2
+        }}
+        title={`${workspace.name}: click to expand, double-click for its overview. Drag onto another workspace to nest it.`}
       >
-        <GripVertical className="w-3.5 h-3.5" />
-      </button>
+        <Chevron open={expanded} onToggle={onToggle} />
+        <Folder
+          className="w-4 h-4 shrink-0"
+          style={{ color: ink(workspace.color, '#4f46e5') }}
+          fill="currentColor"
+          fillOpacity={0.18}
+        />
+        <span className="truncate flex-1 font-semibold">{workspace.name}</span>
+        <span className="text-[11px] on-sidebar-muted group-hover:hidden">{count || ''}</span>
+        <RowActions>
+          <RowIconButton onClick={onAddProject} label="New project here">
+            <Plus className="w-3.5 h-3.5" />
+          </RowIconButton>
+          <RowIconButton onClick={onMenu} label="More">
+            <MoreHorizontal className="w-3.5 h-3.5" />
+          </RowIconButton>
+        </RowActions>
+      </div>
     </div>
   )
 }
@@ -842,24 +1093,27 @@ const WorkspaceRootDropZone = () => {
   return (
     <div
       ref={setNodeRef}
-      className="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-center border border-dashed rounded-md on-sidebar-muted"
+      className="mx-1 my-1 px-3 py-2 text-xs text-center border border-dashed on-sidebar-muted"
       style={{
-        borderColor: isOver ? 'var(--color-primary)' : 'var(--color-sidebar-hover-border)',
-        background: isOver ? 'rgba(95,182,255,0.2)' : undefined
+        borderRadius: 'var(--radius-sm)',
+        borderColor: isOver ? 'var(--color-primary)' : 'var(--color-border-strong)',
+        background: isOver ? 'var(--color-primary-soft)' : undefined
       }}
     >
-      Drop here to move to top level
+      Drop here to move to the top level
     </div>
   )
 }
 
 const UnassignedDropZone = ({
-  projects,
   onContextMenu,
+  onAdd,
+  dragging,
   children
 }: {
-  projects: any[]
   onContextMenu: (event: React.MouseEvent) => void
+  onAdd: () => void
+  dragging: boolean
   children: React.ReactNode
 }) => {
   const { isOver, setNodeRef } = useDroppable({ id: 'unassigned', data: { type: 'workspace' } })
@@ -867,103 +1121,102 @@ const UnassignedDropZone = ({
     <div
       ref={setNodeRef}
       onContextMenu={onContextMenu}
-      className="mt-4"
-      style={{ outline: isOver ? '2px solid var(--color-primary)' : undefined }}
+      className="mt-2 pb-1"
+      style={{
+        borderRadius: 'var(--radius-sm)',
+        outline: isOver
+          ? '2px solid var(--color-primary)'
+          : dragging
+            ? '1px dashed var(--color-border-strong)'
+            : undefined,
+        outlineOffset: -1
+      }}
     >
-      <p className="px-3 py-2 text-[10px] font-black uppercase on-sidebar-muted">
-        Unassigned Projects
-      </p>
-      <div className="space-y-1">{children}</div>
-      {!projects.length && (
-        <p className="px-3 py-1 text-[10px] font-bold uppercase on-sidebar-muted">
-          No unassigned projects
-        </p>
-      )}
+      <SectionHeader label="Projects without a workspace" onAdd={onAdd} addLabel="New project" />
+      {children}
     </div>
   )
 }
 
 const ProjectRow = ({
   project,
+  boards,
   depth,
+  expanded,
+  onToggle,
   selected,
   selectedBoardId,
   onSelect,
   onSelectBoard,
-  onContextMenu
+  onMenu
 }: {
   project: any
+  boards: any[]
   depth: number
+  expanded: boolean
+  onToggle: () => void
   selected: boolean
   selectedBoardId: string | null
   onSelect: (id: string) => void
   onSelectBoard: (id: string) => void
-  onContextMenu: (event: React.MouseEvent) => void
+  onMenu: (event: React.MouseEvent) => void
 }) => {
-  const [boards, setBoards] = useState<any[]>([])
-  const [expanded, setExpanded] = useState(false)
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: project.id,
     data: { type: 'project', project }
   })
-
-  useEffect(() => {
-    if (!expanded) return
-    const loadBoards = () => {
-      window.electron.db
-        .findAll('boards')
-        .then((rows) => setBoards(rows.filter((board: any) => board.projectId === project.id)))
-    }
-    loadBoards()
-    window.addEventListener('reload-projects', loadBoards)
-    return () => window.removeEventListener('reload-projects', loadBoards)
-  }, [expanded, project.id])
+  const color = ink(project.color, '#4f46e5')
 
   return (
     <div ref={setNodeRef} className={isDragging ? 'opacity-40' : ''}>
-      <div className="flex" onContextMenu={onContextMenu}>
-        <button
-          className={`nav-item flex-1 ${selected ? 'active' : ''}`}
-          style={{ paddingLeft: `${depth * 12 + 8}px` }}
-          onClick={() => {
-            onSelect(project.id)
-            setExpanded((value) => !value)
-          }}
-        >
-          {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-          <FolderKanban
-            className="w-4 h-4"
-            style={{ color: selected ? 'currentColor' : ink(project.color, '#2563eb') }}
-          />
-          <span className="truncate">{project.name}</span>
-        </button>
-        <button
-          {...listeners}
-          {...attributes}
-          className="px-2 on-sidebar-muted cursor-grab"
-          title="Move project"
-        >
-          ::
-        </button>
+      <div
+        {...listeners}
+        {...attributes}
+        role="treeitem"
+        aria-expanded={expanded}
+        aria-current={selected ? 'page' : undefined}
+        tabIndex={0}
+        data-sidebar-current={selected ? 'true' : undefined}
+        onContextMenu={onMenu}
+        onClick={() => onSelect(project.id)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') onSelect(project.id)
+          else if (event.key === 'ArrowRight' && !expanded) onToggle()
+          else if (event.key === 'ArrowLeft' && expanded) onToggle()
+        }}
+        className={`group nav-item w-full ${selected ? 'active' : ''}`}
+        style={{ paddingLeft: `${depth * 14 + 4}px` }}
+        title={`${project.name}. Drag onto a workspace to move it.`}
+      >
+        <Chevron open={expanded} onToggle={onToggle} hidden={!boards.length} />
+        <span
+          className="w-2.5 h-2.5 rounded-[3px] shrink-0 mx-[3px]"
+          style={{ background: color }}
+        />
+        <span className="truncate flex-1">{project.name}</span>
+        <RowActions>
+          <RowIconButton onClick={onMenu} label="More">
+            <MoreHorizontal className="w-3.5 h-3.5" />
+          </RowIconButton>
+        </RowActions>
       </div>
-      {expanded && (
-        <div className="ml-8 space-y-1">
-          {boards.map((board) => (
+      {expanded &&
+        boards.map((board) => {
+          const current = selectedBoardId === board.id
+          return (
             <button
               key={board.id}
               onClick={() => onSelectBoard(board.id)}
-              className={`nav-item w-full ${selectedBoardId === board.id ? 'current' : ''}`}
-              aria-current={selectedBoardId === board.id ? 'page' : undefined}
+              className={`nav-item w-full ${current ? 'active' : ''}`}
+              style={{ paddingLeft: `${(depth + 1) * 14 + 24}px` }}
+              aria-current={current ? 'page' : undefined}
+              data-sidebar-current={current ? 'true' : undefined}
             >
-              <KanbanSquare className="w-3 h-3" />
-              {board.name}
+              <KanbanSquare className="w-3.5 h-3.5 shrink-0 on-sidebar-muted" />
+              <span className="truncate">{board.name}</span>
             </button>
-          ))}
-          {!boards.length && (
-            <p className="px-3 text-[10px] uppercase on-sidebar-muted">No boards</p>
-          )}
-        </div>
-      )}
+          )
+        })}
     </div>
   )
 }

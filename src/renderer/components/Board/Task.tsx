@@ -92,8 +92,7 @@ export const Task: React.FC<TaskProps> = ({
         ref={setNodeRef}
         style={{
           ...style,
-          borderLeftColor: taskColor,
-          borderLeftWidth: '4px'
+          ...(task.color ? { boxShadow: `inset 3px 0 0 ${taskColor}, var(--shadow-control)` } : {})
         }}
         className="card group"
         onClick={() => setShowDetails(true)}
@@ -105,17 +104,21 @@ export const Task: React.FC<TaskProps> = ({
         }}
         aria-label={`Open task ${task.title}`}
       >
-        {/* Status badge */}
+        {/* Status */}
         {showStatus && (
-          <div className="mb-2">
+          <div className="mb-1.5">
             <span
-              className="text-[10px] px-2 py-0.5 font-black uppercase tracking-wider border-2"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium px-1.5 py-0.5"
               style={{
-                backgroundColor: ink(status.color, '#7c3aed') + '15',
-                color: ink(status.color, '#7c3aed'),
-                borderColor: ink(status.color, '#7c3aed')
+                borderRadius: 4,
+                background: `color-mix(in oklab, ${ink(status.color, '#7c3aed')} 13%, transparent)`,
+                color: ink(status.color, '#7c3aed')
               }}
             >
+              <span
+                className="w-1.5 h-1.5 rounded-full"
+                style={{ background: ink(status.color, '#7c3aed') }}
+              />
               {status.name}
             </span>
           </div>
@@ -123,11 +126,10 @@ export const Task: React.FC<TaskProps> = ({
 
         {/* Title */}
         <h4
-          className="font-black text-sm leading-tight break-words whitespace-pre-wrap"
+          className="text-[13.5px] font-medium leading-snug break-words whitespace-pre-wrap"
           style={{
-            color: 'var(--color-text)',
-            textDecoration: isDone ? 'line-through' : 'none',
-            opacity: isDone ? 0.65 : 1
+            color: isDone ? 'var(--color-muted)' : 'var(--color-text)',
+            textDecoration: isDone ? 'line-through' : 'none'
           }}
         >
           {task.title}
@@ -146,18 +148,20 @@ export const Task: React.FC<TaskProps> = ({
             {tags.slice(0, 3).map((tag: any) => (
               <span
                 key={tag.id}
-                className="text-[9px] px-1.5 py-0.5 font-black uppercase tracking-wider border"
+                className="text-[11px] px-1.5 py-px font-medium"
                 style={{
-                  backgroundColor: ink(tag.color, '#2563eb') + '15',
-                  color: ink(tag.color, '#2563eb'),
-                  borderColor: ink(tag.color, '#2563eb')
+                  borderRadius: 4,
+                  background: `color-mix(in oklab, ${ink(tag.color, '#2563eb')} 12%, transparent)`,
+                  color: ink(tag.color, '#2563eb')
                 }}
               >
                 {tag.name}
               </span>
             ))}
             {tags.length > 3 && (
-              <span className="text-[9px] font-black text-muted">+{tags.length - 3}</span>
+              <span className="text-[11px] self-center" style={{ color: 'var(--color-muted)' }}>
+                +{tags.length - 3}
+              </span>
             )}
           </div>
         )}
@@ -165,71 +169,60 @@ export const Task: React.FC<TaskProps> = ({
         {/* Footer metadata */}
         {hasFooter && (
           <div
-            className="flex items-center gap-3 mt-2 pt-2 border-t"
-            style={{ borderColor: 'var(--color-border)' }}
+            className="flex items-center gap-3 mt-2.5 text-[11px]"
+            style={{ color: 'var(--color-muted)' }}
           >
             {task.deadline && (
-              <div
-                className={`flex items-center gap-1 text-[10px] font-black ${isOverdue ? 'text-red-600' : ''}`}
-                style={!isOverdue ? { color: 'var(--color-muted)' } : {}}
+              <span
+                className="flex items-center gap-1 font-medium"
+                style={isOverdue ? { color: 'var(--color-alert)' } : undefined}
+                title={isOverdue ? 'Overdue' : 'Due date'}
               >
                 <Calendar className="w-3 h-3" />
-                <span title={isOverdue ? 'Overdue' : 'Due date'}>
-                  {isOverdue && 'Overdue: '}
-                  {new Date(task.deadline).toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric'
-                  })}
-                </span>
-              </div>
+                {isOverdue && 'Overdue · '}
+                {new Date(task.deadline).toLocaleDateString(undefined, {
+                  month: 'short',
+                  day: 'numeric'
+                })}
+              </span>
             )}
 
             {totalSubtasks > 0 && (
-              <div
-                className="flex items-center gap-1 text-[10px] font-black"
-                style={{
-                  color:
-                    completedSubtasks === totalSubtasks
-                      ? 'var(--color-primary)'
-                      : 'var(--color-muted)'
-                }}
+              <span
+                className="flex items-center gap-1"
+                style={
+                  completedSubtasks === totalSubtasks
+                    ? { color: 'var(--color-status-done)' }
+                    : undefined
+                }
+                title="Subtasks done"
               >
                 <CheckSquare className="w-3 h-3" />
-                <span title="Subtasks done">
-                  {completedSubtasks}/{totalSubtasks}
-                </span>
-              </div>
+                {completedSubtasks}/{totalSubtasks}
+              </span>
             )}
 
             {connectedIds.length > 0 && (
-              <div
-                className="flex items-center gap-1 text-[10px] font-black"
-                style={{ color: 'var(--color-muted)' }}
-              >
+              <span className="flex items-center gap-1" title="Linked tasks">
                 <Link2 className="w-3 h-3" />
-                <span title="Linked tasks">{connectedIds.length}</span>
-              </div>
+                {connectedIds.length}
+              </span>
             )}
 
             {githubRefCount > 0 && (
-              <div
-                className="flex items-center gap-1 text-[10px] font-black"
-                style={{ color: 'var(--color-muted)' }}
+              <span
+                className="flex items-center gap-1"
                 title="GitHub issues, pull requests and commits"
               >
                 <Github className="w-3 h-3" />
-                <span>{githubRefCount}</span>
-              </div>
+                {githubRefCount}
+              </span>
             )}
 
             {hasNotes && (
-              <div
-                className="flex items-center text-[10px]"
-                style={{ color: 'var(--color-muted)' }}
-                title="Has notes"
-              >
+              <span className="flex items-center ml-auto" title="Has notes">
                 <FileText className="w-3 h-3" />
-              </div>
+              </span>
             )}
           </div>
         )}

@@ -346,50 +346,37 @@ const WidgetCard: React.FC<{
       style={{
         borderColor: editing ? 'var(--color-primary)' : 'var(--color-border)',
         borderStyle: editing ? 'dashed' : undefined,
-        boxShadow: 'var(--shadow-brutal-sm)'
+        boxShadow: 'none'
       }}
       aria-label={title}
     >
       <header
-        className={`flex items-center gap-2 px-3 py-2 border-b ${
-          movable ? 'widget-drag-handle cursor-grab active:cursor-grabbing' : ''
+        className={`flex items-center gap-2 px-4 pt-3.5 pb-1 ${
+          movable && editing ? 'widget-drag-handle cursor-grab active:cursor-grabbing' : ''
         }`}
-        style={{ borderColor: 'var(--color-border)', touchAction: movable ? 'none' : undefined }}
-        title={movable ? 'Drag to move' : undefined}
+        style={{ touchAction: movable && editing ? 'none' : undefined }}
+        title={movable && editing ? 'Drag to move' : undefined}
       >
-        {movable &&
-          (editing ? (
-            <button
-              type="button"
-              className="p-0.5 rounded shrink-0 cursor-grab"
-              style={{ color: 'var(--color-muted)' }}
-              aria-label={`Move ${title}. Arrow keys move it, Shift and arrow keys resize it.`}
-              title="Drag the header to move. Keyboard: arrows move, Shift+arrows resize."
-              onKeyDown={(event) => {
-                if (!event.key.startsWith('Arrow')) return
-                event.preventDefault()
-                onNudge(event.key, event.shiftKey)
-              }}
-            >
-              <GripVertical className="w-4 h-4" aria-hidden />
-            </button>
-          ) : (
-            <GripVertical
-              className="w-4 h-4 shrink-0"
-              style={{ color: 'var(--color-muted)' }}
-              aria-hidden
-            />
-          ))}
-        <h3
-          className="text-xs font-black uppercase tracking-wider truncate"
-          style={{ color: 'var(--color-text)' }}
-        >
+        {movable && editing && (
+          <button
+            type="button"
+            className="p-0.5 rounded shrink-0 cursor-grab"
+            style={{ color: 'var(--color-muted)' }}
+            aria-label={`Move ${title}. Arrow keys move it, Shift and arrow keys resize it.`}
+            title="Drag the header to move. Keyboard: arrows move, Shift+arrows resize."
+            onKeyDown={(event) => {
+              if (!event.key.startsWith('Arrow')) return
+              event.preventDefault()
+              onNudge(event.key, event.shiftKey)
+            }}
+          >
+            <GripVertical className="w-4 h-4" aria-hidden />
+          </button>
+        )}
+        <h3 className="text-[13px] font-semibold truncate" style={{ color: 'var(--color-text)' }}>
           {title}
         </h3>
-        <span
-          className="text-[10px] font-semibold truncate"
-          style={{ color: 'var(--color-muted)' }}
-        >
+        <span className="text-xs truncate" style={{ color: 'var(--color-muted)' }}>
           {scopeLabel(widget.scope, data, overview)}
         </span>
         <span className="flex-1" />
@@ -419,7 +406,9 @@ const WidgetCard: React.FC<{
           </>
         )}
       </header>
-      <div className={`p-3 flex-1 min-h-0 overflow-y-auto ${movable ? '' : 'max-h-[400px]'}`}>
+      <div
+        className={`px-4 pt-2 pb-4 flex-1 min-h-0 overflow-y-auto ${movable ? '' : 'max-h-[400px]'}`}
+      >
         {editing && configuring ? (
           <WidgetSettings
             widget={widget}
@@ -682,13 +671,8 @@ export const Dashboard: React.FC<{ dataVersion: number; overview: OverviewFilter
           ) : (
             <ChevronDown className="w-3.5 h-3.5" style={{ color: 'var(--color-muted)' }} />
           )}
-          <LayoutDashboard className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />
-          <h2
-            className="text-[10px] font-black uppercase tracking-widest"
-            style={{ color: 'var(--color-muted)' }}
-          >
-            Dashboard
-          </h2>
+          <LayoutDashboard className="w-3.5 h-3.5" style={{ color: 'var(--color-muted)' }} />
+          <h2 className="section-label">Dashboard</h2>
         </button>
         <span className="flex-1" />
         {!collapsed && editing && (
@@ -746,7 +730,7 @@ export const Dashboard: React.FC<{ dataVersion: number; overview: OverviewFilter
               setEditing((value) => !value)
               setShowAdd(false)
             }}
-            className={editing ? 'btn-primary text-xs' : 'btn-secondary text-xs'}
+            className={editing ? 'btn-primary text-xs' : 'btn-ghost text-xs'}
           >
             {editing ? (
               <>
@@ -799,7 +783,7 @@ export const Dashboard: React.FC<{ dataVersion: number; overview: OverviewFilter
           <>
             {gridMode ? (
               <ReactGridLayout
-                className="dashboard-grid"
+                className={`dashboard-grid${editing ? ' is-editing' : ''}`}
                 width={width}
                 layout={gridLayout}
                 gridConfig={{
@@ -809,12 +793,12 @@ export const Dashboard: React.FC<{ dataVersion: number; overview: OverviewFilter
                   containerPadding: [0, 0]
                 }}
                 dragConfig={{
-                  enabled: true,
+                  enabled: editing,
                   threshold: 6,
                   handle: '.widget-drag-handle',
                   cancel: 'button, input, select, textarea, a'
                 }}
-                resizeConfig={{ enabled: true, handles: ['se'] }}
+                resizeConfig={{ enabled: editing, handles: ['se'] }}
                 // Only moves and resizes the user makes are saved, not the
                 // positions the grid works out when it mounts.
                 onDragStop={saveGridPositions}

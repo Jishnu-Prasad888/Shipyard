@@ -1,6 +1,9 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ink } from '../../lib/ink'
-import { Plus, Edit2, Tag, LayoutGrid, Trash2 } from 'lucide-react'
+import { CalendarClock, Edit2, LayoutGrid, Plus, Search, Tag, Trash2 } from 'lucide-react'
+import { tasksInScope, type TaskEntry } from '../../lib/dashboard'
+import { loadWorkspaceData } from '../../lib/workspaceData'
+import { FOCUS_FILTER_EVENT, navigate } from '../../lib/navigation'
 import { BoardCard } from './BoardCard'
 import { ProjectModal } from './ProjectModal'
 import { Board, Project } from '@shared/types'
@@ -10,7 +13,6 @@ import { ProjectGitHubPanel } from '../GitHub/ProjectGitHubPanel'
 interface ProjectViewProps {
   projectId: string
   onSelectBoard: (boardId: string) => void
-  searchQuery: string
   /** Bumped when data may have changed elsewhere; triggers a reload. */
   dataVersion?: number
 }
@@ -18,9 +20,12 @@ interface ProjectViewProps {
 export const ProjectView: React.FC<ProjectViewProps> = ({
   projectId,
   onSelectBoard,
-  searchQuery,
   dataVersion = 0
 }) => {
+  const [filter, setFilter] = useState('')
+  const [entries, setEntries] = useState<TaskEntry[]>([])
+  const [now, setNow] = useState(() => Date.now())
+  const filterRef = useRef<HTMLInputElement>(null)
   const [project, setProject] = useState<Project | null>(null)
   const [boards, setBoards] = useState<Board[]>([])
   const [filteredBoards, setFilteredBoards] = useState<Board[]>([])
@@ -56,7 +61,14 @@ export const ProjectView: React.FC<ProjectViewProps> = ({
 
   useEffect(() => {
     filterBoards()
-  }, [boards, searchQuery])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boards, filter])
+
+  useEffect(() => {
+    const focus = (): void => filterRef.current?.focus()
+    window.addEventListener(FOCUS_FILTER_EVENT, focus)
+    return () => window.removeEventListener(FOCUS_FILTER_EVENT, focus)
+  }, [])
 
   const loadData = async () => {
     const projectData = await getProjectById(projectId)
@@ -64,14 +76,20 @@ export const ProjectView: React.FC<ProjectViewProps> = ({
 
     if (projectData) {
       setBoards(await getBoardsByProjectId(projectId))
+      try {
+        setEntries(tasksInScope(await loadWorkspaceData(), { kind: 'project', id: projectId }))
+        setNow(Date.now())
+      } catch {
+        setEntries([])
+      }
     }
   }
 
   const filterBoards = () => {
     let filtered = [...boards]
-    if (searchQuery) {
+    if (filter.trim()) {
       filtered = filtered.filter((board) =>
-        board.name.toLowerCase().includes(searchQuery.toLowerCase())
+        board.name.toLowerCase().includes(filter.trim().toLowerCase())
       )
     }
     setFilteredBoards(filtered)
@@ -179,166 +197,252 @@ export const ProjectView: React.FC<ProjectViewProps> = ({
 
   if (!project) return null
 
-  const projectColor = ink(project.color, '#2563eb')
+  const projectColor = ink(project.color, '#4f46e5')
 
   const tags = project.tags || []
+  const total = entries.length
+  const done = entries.filter((entry) => entry.done).length
+  const percent = total ? Math.round((done / total) * 100) : 0
+  const overdue = entries.filter(
+    (entry) => !entry.done && entry.task.deadline && entry.task.deadline < now
+  )
+  const upcoming = entries
+    .filter((entry) => !entry.done && entry.task.deadline && entry.task.deadline >= now)
+    .sort((a, b) => a.task.deadline! - b.task.deadline!)
+  const attention = [
+    ...overdue.sort((a, b) => a.task.deadline! - b.task.deadline!),
+    ...upcoming
+  ].slice(0, 6)
+  const boardStats = (boardId: string) => {
+    const boardEntries = entries.filter((entry) => entry.board.id === boardId)
+    return {
+      total: boardEntries.length,
+      done: boardEntries.filter((entry) => entry.done).length,
+      overdue: boardEntries.filter(
+        (entry) => !entry.done && entry.task.deadline && entry.task.deadline < now
+      ).length
+    }
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-[1400px] mx-auto px-5 @3xl:px-10 py-6 @3xl:py-8 space-y-8">
       {/* Project header */}
-      <div
-        className="surface p-5"
-        style={{
-          borderColor: projectColor,
-          boxShadow: `0 3px 14px ${projectColor}35`,
-          background: 'var(--color-surface)'
-        }}
-      >
-        <div className="flex items-start justify-between">
-          <div className="flex-1">
-            <div className="flex items-center gap-3">
-              <div
-                className="w-5 h-5 border-2"
-                style={{ backgroundColor: projectColor, borderColor: 'var(--color-border-strong)' }}
-              />
-              <h1
-                className="text-2xl font-black uppercase tracking-tight"
-                style={{ color: 'var(--color-text)' }}
-              >
-                {project.name}
-              </h1>
-              <button
-                onClick={() => setShowEditProject(true)}
-                className="btn-secondary p-1.5 transition-all duration-150"
-                style={{
-                  borderColor: 'var(--color-border)',
-                  color: 'var(--color-muted)',
-                  boxShadow: 'var(--shadow-brutal-sm)'
-                }}
-                title="Edit project"
-              >
-                <Edit2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-start gap-4 min-w-0 flex-1">
+          <span
+            className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 text-lg font-semibold"
+            style={{
+              background: `color-mix(in oklab, ${projectColor} 15%, transparent)`,
+              color: projectColor
+            }}
+          >
+            {project.name.trim().charAt(0).toUpperCase() || '?'}
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
             {project.description && (
-              <p
-                className="mt-2 text-sm font-bold max-w-2xl"
-                style={{ color: 'var(--color-muted)' }}
-              >
+              <p className="mt-1 text-sm max-w-2xl" style={{ color: 'var(--color-muted)' }}>
                 {project.description}
               </p>
             )}
-
             {tags.length > 0 && (
-              <div className="flex flex-wrap gap-2 mt-3">
+              <div className="flex flex-wrap gap-1.5 mt-2">
                 {tags.map((tag: string) => (
-                  <span
-                    key={tag}
-                    className="flex items-center gap-1 px-2 py-1 text-xs font-black uppercase tracking-wider border-2"
-                    style={{
-                      borderColor: projectColor,
-                      color: projectColor,
-                      background: projectColor + '15'
-                    }}
-                  >
-                    <Tag className="w-2.5 h-2.5" />
+                  <span key={tag} className="tag inline-flex items-center gap-1">
+                    <Tag className="w-3 h-3" />
                     {tag}
                   </span>
                 ))}
               </div>
             )}
           </div>
-
-          <button
-            onClick={() => setShowCreateBoard(true)}
-            className="btn-primary text-xs uppercase tracking-wider shrink-0"
-          >
-            <Plus className="w-4 h-4 stroke-[3px]" />
-            Create Board
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button onClick={() => setShowEditProject(true)} className="btn-secondary">
+            <Edit2 className="w-3.5 h-3.5" />
+            Edit
+          </button>
+          <button onClick={() => setShowCreateBoard(true)} className="btn-primary">
+            <Plus className="w-4 h-4" />
+            New board
           </button>
         </div>
+      </header>
 
-        <div
-          className="mt-3 pt-3 border-t-2 flex items-center gap-4"
-          style={{ borderColor: 'var(--color-border)' }}
-        >
-          <span
-            className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider px-2 py-1 border-2"
-            style={{
-              borderColor: projectColor,
-              color: projectColor,
-              background: projectColor + '10'
-            }}
-          >
-            <LayoutGrid className="w-3 h-3" />
-            {filteredBoards.length} {filteredBoards.length === 1 ? 'board' : 'boards'}
-          </span>
+      {/* Stats */}
+      <div className="grid grid-cols-2 @3xl:grid-cols-4 gap-3">
+        <Stat label="Boards" value={String(boards.length)} />
+        <Stat label="Open tasks" value={String(total - done)} />
+        <Stat
+          label="Overdue"
+          value={String(overdue.length)}
+          tone={overdue.length ? 'alert' : undefined}
+        />
+        <div className="surface px-4 py-3">
+          <div className="text-xs" style={{ color: 'var(--color-muted)' }}>
+            Progress
+          </div>
+          <div className="flex items-baseline gap-2 mt-0.5">
+            <span className="text-xl font-semibold">{percent}%</span>
+            <span className="text-xs truncate" style={{ color: 'var(--color-muted)' }}>
+              {done} of {total} done
+            </span>
+          </div>
+          <div className="progress mt-2">
+            <span style={{ width: `${percent}%`, background: projectColor }} />
+          </div>
         </div>
       </div>
 
-      {/* Board Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-        {filteredBoards.map((board) => (
-          <BoardCard
-            key={board.id}
-            board={board}
-            onClick={() => onSelectBoard(board.id)}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              setContextMenu({ x: e.clientX, y: e.clientY, boardId: board.id })
-            }}
-          />
-        ))}
-
-        {filteredBoards.length > 0 && (
-          <button
-            onClick={() => setShowCreateBoard(true)}
-            className="add-column-ghost min-h-[120px] flex items-center justify-center gap-2 text-xs font-black uppercase tracking-wider"
-          >
-            <Plus className="w-4 h-4 stroke-[3px]" />
-            New board
-          </button>
-        )}
-
-        {filteredBoards.length === 0 && (
-          <div
-            className="aero-panel col-span-full py-20 text-center border border-dashed flex flex-col items-center justify-center"
-            style={{ borderColor: 'var(--color-border)', background: 'var(--color-surface)' }}
-          >
+      <div className="grid gap-8 @5xl:grid-cols-[1fr_340px]">
+        {/* Boards */}
+        <section>
+          <div className="flex items-center justify-between mb-2.5">
+            <h2 className="section-label flex items-center gap-1.5">
+              <LayoutGrid className="w-3.5 h-3.5" /> Boards
+            </h2>
+            {boards.length > 3 && (
+              <div className="relative">
+                <Search
+                  className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none"
+                  style={{ color: 'var(--color-muted)' }}
+                />
+                <input
+                  ref={filterRef}
+                  value={filter}
+                  onChange={(event) => setFilter(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      setFilter('')
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  placeholder="Filter boards…"
+                  className="aero-input h-7 pl-7 pr-2 text-xs w-44"
+                  aria-label="Filter boards"
+                />
+              </div>
+            )}
+          </div>
+          {filteredBoards.length === 0 && !filter ? (
             <div
-              className="w-16 h-16 border flex items-center justify-center mb-4 rounded-md"
+              className="py-14 text-center border border-dashed flex flex-col items-center justify-center gap-2"
               style={{
-                borderColor: projectColor,
-                color: projectColor,
-                boxShadow: `0 3px 12px ${projectColor}45`
+                borderColor: 'var(--color-border-strong)',
+                borderRadius: 'var(--radius-lg)'
               }}
             >
-              <Plus className="w-8 h-8 stroke-[3px]" />
+              <LayoutGrid className="w-8 h-8" style={{ color: 'var(--color-muted)' }} />
+              <h3 className="text-[15px] font-semibold">No boards yet</h3>
+              <p className="text-sm max-w-sm" style={{ color: 'var(--color-muted)' }}>
+                A board is a Kanban view with columns like “To do”, “Doing” and “Done”. Add one to
+                start tracking tasks.
+              </p>
+              <button onClick={() => setShowCreateBoard(true)} className="btn-primary mt-2">
+                <Plus className="w-4 h-4" />
+                Create a board
+              </button>
             </div>
-            <h3
-              className="text-xl font-black uppercase tracking-tight mb-1"
-              style={{ color: 'var(--color-text)' }}
-            >
-              No boards yet
-            </h3>
-            <p className="text-sm font-bold" style={{ color: 'var(--color-muted)' }}>
-              Boards hold the columns and tasks for a piece of work.
-            </p>
-            <button
-              onClick={() => setShowCreateBoard(true)}
-              className="btn-primary mt-6 text-xs uppercase tracking-wider"
-            >
-              <Plus className="w-4 h-4 stroke-[3px]" />
-              Create Board
-            </button>
+          ) : (
+            <div className="grid grid-cols-1 @xl:grid-cols-2 @6xl:grid-cols-3 gap-3">
+              {filteredBoards.map((board) => (
+                <BoardCard
+                  key={board.id}
+                  board={board}
+                  stats={boardStats(board.id)}
+                  onClick={() => onSelectBoard(board.id)}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                    const fromButton = e.type === 'click'
+                    setContextMenu({
+                      x: fromButton ? rect.left : e.clientX,
+                      y: fromButton ? rect.bottom + 4 : e.clientY,
+                      boardId: board.id
+                    })
+                  }}
+                />
+              ))}
+              {filteredBoards.length === 0 && (
+                <p className="text-sm col-span-full" style={{ color: 'var(--color-muted)' }}>
+                  No boards match “{filter}”.
+                </p>
+              )}
+              <button
+                onClick={() => setShowCreateBoard(true)}
+                className="add-column-ghost min-h-[132px] flex items-center justify-center gap-2 text-[13px]"
+                style={{ borderRadius: 'var(--radius-lg)' }}
+              >
+                <Plus className="w-4 h-4" />
+                New board
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Needs attention */}
+        <section>
+          <h2 className="section-label mb-2.5 flex items-center gap-1.5">
+            <CalendarClock className="w-3.5 h-3.5" /> Coming up
+          </h2>
+          <div className="surface divide-y" style={{ borderColor: 'var(--color-border)' }}>
+            {attention.length === 0 ? (
+              <p className="px-4 py-6 text-sm text-center" style={{ color: 'var(--color-muted)' }}>
+                Nothing overdue or scheduled. Add deadlines to tasks to see them here.
+              </p>
+            ) : (
+              attention.map((entry) => {
+                const late = entry.task.deadline! < now
+                return (
+                  <button
+                    key={entry.task.id}
+                    onClick={() =>
+                      navigate({
+                        kind: 'board',
+                        boardId: entry.board.id,
+                        projectId: projectId,
+                        taskId: entry.task.id
+                      })
+                    }
+                    className="w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-[var(--color-surface-2)]"
+                    style={{ borderColor: 'var(--color-border)' }}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ background: late ? 'var(--color-alert)' : 'var(--color-warning)' }}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-medium truncate">
+                        {entry.task.title}
+                      </span>
+                      <span
+                        className="block text-xs truncate"
+                        style={{ color: 'var(--color-muted)' }}
+                      >
+                        {entry.board.name}
+                        {entry.column ? ` › ${entry.column.name}` : ''}
+                      </span>
+                    </span>
+                    <span
+                      className="text-xs shrink-0"
+                      style={{ color: late ? 'var(--color-alert)' : 'var(--color-muted)' }}
+                    >
+                      {new Date(entry.task.deadline!).toLocaleDateString(undefined, {
+                        month: 'short',
+                        day: 'numeric'
+                      })}
+                    </span>
+                  </button>
+                )
+              })
+            )}
           </div>
-        )}
+        </section>
       </div>
 
       {project?.githubRepo && (
-        <div className="mt-8">
+        <div>
           <ProjectGitHubPanel
             repo={project.githubRepo}
             boards={boards.map((board) => ({ id: board.id, name: board.name }))}
@@ -379,25 +483,23 @@ export const ProjectView: React.FC<ProjectViewProps> = ({
           className="context-menu fixed z-50 min-w-[180px] animate-brutal-in"
           style={{
             top: Math.min(contextMenu.y, window.innerHeight - 150),
-            left: Math.min(contextMenu.x, window.innerWidth - 200),
-            background: 'var(--color-surface)',
-            border: '1px solid var(--color-border-strong)',
-            boxShadow: 'var(--shadow-window)'
+            left: Math.min(contextMenu.x, window.innerWidth - 200)
           }}
           onClick={(e) => e.stopPropagation()}
+          role="menu"
         >
-          <div
-            className="px-4 py-2 text-xs font-black uppercase tracking-widest text-[var(--color-on-primary)] border-b-2 truncate"
-            style={{
-              background: 'var(--color-primary)',
-              borderColor: 'var(--color-border-strong)'
+          <button
+            className="context-menu-item"
+            onClick={() => {
+              onSelectBoard(contextMenu.boardId)
+              setContextMenu(null)
             }}
           >
-            {boards.find((b) => b.id === contextMenu.boardId)?.name || 'Board'}
-          </div>
+            <LayoutGrid className="w-4 h-4" />
+            Open board
+          </button>
           <button
-            className="w-full flex items-center gap-2 px-4 py-2 text-xs font-bold transition hover:bg-primary-soft border-b-2"
-            style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
+            className="context-menu-item"
             onClick={() => {
               const b = boards.find((b) => b.id === contextMenu.boardId)
               if (b) setEditingBoard(b)
@@ -405,18 +507,35 @@ export const ProjectView: React.FC<ProjectViewProps> = ({
             }}
           >
             <Edit2 className="w-4 h-4" />
-            Edit Board
+            Edit board
           </button>
           <button
-            className="w-full flex items-center gap-2 px-4 py-2 text-xs font-bold transition duration-100 hover:bg-red-50"
-            style={{ color: 'var(--color-alert, #dc2626)' }}
+            className="context-menu-item danger"
             onClick={() => handleDeleteBoard(contextMenu.boardId)}
           >
             <Trash2 className="w-4 h-4" />
-            Delete Board
+            Delete board
           </button>
         </div>
       )}
     </div>
   )
 }
+
+const Stat: React.FC<{ label: string; value: string; tone?: 'alert' }> = ({
+  label,
+  value,
+  tone
+}) => (
+  <div className="surface px-4 py-3">
+    <div className="text-xs" style={{ color: 'var(--color-muted)' }}>
+      {label}
+    </div>
+    <div
+      className="text-xl font-semibold mt-0.5"
+      style={{ color: tone === 'alert' ? 'var(--color-alert)' : undefined }}
+    >
+      {value}
+    </div>
+  </div>
+)

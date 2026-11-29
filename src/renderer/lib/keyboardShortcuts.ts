@@ -3,8 +3,11 @@ import { KeyboardShortcut, KeyboardShortcutAction, Settings } from '@shared/type
 export const SHORTCUT_ACTIONS: Array<{
   id: KeyboardShortcutAction
   label: string
-  group: 'Quick create' | 'Navigation' | 'Screenshots'
+  group: 'General' | 'Quick create' | 'Navigation' | 'Screenshots'
 }> = [
+  { id: 'commandPalette', label: 'Search and run commands', group: 'General' },
+  { id: 'showShortcuts', label: 'Show keyboard shortcuts', group: 'General' },
+  { id: 'focusFilter', label: 'Filter the current view', group: 'General' },
   { id: 'quickCreate', label: 'Open quick create', group: 'Quick create' },
   { id: 'createWorkspace', label: 'Create workspace', group: 'Quick create' },
   { id: 'createProject', label: 'Create project', group: 'Quick create' },
@@ -16,6 +19,9 @@ export const SHORTCUT_ACTIONS: Array<{
   { id: 'openCalendar', label: 'Open calendar', group: 'Navigation' },
   { id: 'toggleTheme', label: 'Toggle theme', group: 'Navigation' },
   { id: 'toggleSplit', label: 'Toggle split view', group: 'Navigation' },
+  { id: 'toggleSidebar', label: 'Show or hide the sidebar', group: 'Navigation' },
+  { id: 'goBack', label: 'Go back', group: 'Navigation' },
+  { id: 'goForward', label: 'Go forward', group: 'Navigation' },
   { id: 'screenshotArea', label: 'Screenshot an area', group: 'Screenshots' },
   { id: 'screenshotFull', label: 'Screenshot the full screen', group: 'Screenshots' }
 ]
@@ -28,7 +34,16 @@ export const DEFAULT_KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   { action: 'createColumn', strokes: ['Ctrl+N', 'C'] },
   { action: 'createTask', strokes: ['Ctrl+N', 'T'] },
   { action: 'toggleSplit', strokes: ['Ctrl+\\'] },
-  { action: 'screenshotArea', strokes: ['Alt+Shift+S'] }
+  { action: 'screenshotArea', strokes: ['Alt+Shift+S'] },
+  { action: 'commandPalette', strokes: ['Ctrl+K'] },
+  { action: 'showShortcuts', strokes: ['Shift+?'] },
+  { action: 'focusFilter', strokes: ['/'] },
+  { action: 'toggleSidebar', strokes: ['Ctrl+B'] },
+  { action: 'goBack', strokes: ['Alt+ArrowLeft'] },
+  { action: 'goForward', strokes: ['Alt+ArrowRight'] },
+  { action: 'goHome', strokes: ['G', 'H'] },
+  { action: 'openCalendar', strokes: ['G', 'C'] },
+  { action: 'openSettings', strokes: ['Ctrl+,'] }
 ]
 
 const LEGACY_DEFAULT_KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
@@ -92,10 +107,58 @@ const migratedKeyboardShortcuts = (
  * its default; removing a shortcut leaves an empty entry, so a removed
  * shortcut stays removed.
  */
-const ADDED_DEFAULT_ACTIONS: KeyboardShortcutAction[] = ['toggleSplit', 'screenshotArea']
+export const ADDED_DEFAULT_ACTIONS: KeyboardShortcutAction[] = [
+  'toggleSplit',
+  'screenshotArea',
+  'commandPalette',
+  'showShortcuts',
+  'focusFilter',
+  'toggleSidebar',
+  'goBack',
+  'goForward',
+  'goHome',
+  'openCalendar',
+  'openSettings'
+]
 
 /** Actions that also work while typing (in notes, for example). */
-export const WORKS_WHILE_TYPING: KeyboardShortcutAction[] = ['screenshotArea', 'screenshotFull']
+export const WORKS_WHILE_TYPING: KeyboardShortcutAction[] = [
+  'screenshotArea',
+  'screenshotFull',
+  'commandPalette',
+  'toggleSidebar',
+  'openSettings'
+]
+
+/** Readable form of a stroke for hints: "Ctrl+Shift+?" -> ["Ctrl", "?"]. */
+export const strokeKeys = (stroke: string): string[] => {
+  const parts = stroke.split('+').filter(Boolean)
+  // "Shift+?" is just "?" to a reader.
+  if (parts.length === 2 && parts[0] === 'Shift' && !/^[A-Z0-9]$/.test(parts[1])) {
+    return [parts[1]]
+  }
+  if (stroke.endsWith('++')) parts.push('+')
+  return parts.map((part) =>
+    part === 'ArrowLeft'
+      ? '←'
+      : part === 'ArrowRight'
+        ? '→'
+        : part === 'ArrowUp'
+          ? '↑'
+          : part === 'ArrowDown'
+            ? '↓'
+            : part
+  )
+}
+
+/** The strokes bound to an action, or undefined when it has none. */
+export const strokesFor = (
+  shortcuts: KeyboardShortcut[],
+  action: KeyboardShortcutAction
+): string[] | undefined => {
+  const strokes = shortcuts.find((shortcut) => shortcut.action === action)?.strokes
+  return strokes && strokes.length ? strokes : undefined
+}
 
 export const effectiveKeyboardShortcuts = (
   shortcuts: Settings['keyboardShortcuts']
@@ -140,3 +203,7 @@ export const hasDuplicateShortcut = (
       shortcut.action !== ignoredAction &&
       shortcut.strokes.join('\u0000') === candidate.strokes.join('\u0000')
   )
+
+/** Plain-text form of a shortcut for tooltips: "Ctrl+K", "G then H". */
+export const shortcutTitle = (strokes?: string[]): string =>
+  strokes ? strokes.map((stroke) => strokeKeys(stroke).join('+')).join(' then ') : ''

@@ -17,11 +17,14 @@ Projects that do not belong to a workspace remain available under **Unassigned P
 
 ## Features
 
-- Workspace overview with recent boards and project grouping
+- Overview of every project at a glance: progress, overdue tasks, next deadline and boards
+- Command palette (`Ctrl+K`) to jump to any workspace, project, board or task and run any command
+- Breadcrumbs and back/forward history (`Alt+←` / `Alt+→`, or the mouse side buttons)
+- Keyboard shortcuts for everything, customisable in Settings; press `?` to see them all
 - Nested workspaces and drag-and-drop project organization
 - Kanban boards with reorderable columns and tasks
 - Project Calendar with month, week, and agenda views
-- Global search across workspaces, projects, and boards
+- Filter any view with `/` (projects on the overview, boards in a project, tasks on a board)
 - Rich task notes powered by Tiptap
 - Markdown, task lists, tables, links, images, and code formatting
 - Tags, custom colors, deadlines, statuses, task connections, and subtasks
