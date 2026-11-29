@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ADDED_DEFAULT_ACTIONS,
   DEFAULT_KEYBOARD_SHORTCUTS,
   effectiveKeyboardShortcuts,
   hasDuplicateShortcut,
@@ -46,6 +47,12 @@ describe('keyboard shortcuts', () => {
   })
 
   const SCREENSHOT = { action: 'screenshotArea' as const, strokes: ['Alt+Shift+S'] }
+  /** Defaults added to saved lists, in order, minus the given actions. */
+  const addedDefaults = (...except: string[]) =>
+    DEFAULT_KEYBOARD_SHORTCUTS.filter(
+      (shortcut) =>
+        ADDED_DEFAULT_ACTIONS.includes(shortcut.action) && !except.includes(shortcut.action)
+    )
 
   it('migrates only the complete legacy quick-create default set', () => {
     const legacyDefaults = [
@@ -61,11 +68,7 @@ describe('keyboard shortcuts', () => {
     const customized = legacyDefaults.map((shortcut) =>
       shortcut.action === 'createTask' ? { ...shortcut, strokes: ['Alt+T'] } : shortcut
     )
-    expect(effectiveKeyboardShortcuts(customized)).toEqual([
-      ...customized,
-      { action: 'toggleSplit', strokes: ['Ctrl+\\'] },
-      SCREENSHOT
-    ])
+    expect(effectiveKeyboardShortcuts(customized)).toEqual([...customized, ...addedDefaults()])
   })
 
   it('adds new defaults to saved lists, but not over a removed or clashing shortcut', () => {
@@ -75,15 +78,23 @@ describe('keyboard shortcuts', () => {
       strokes: ['Ctrl+\\']
     })
     const removed = [...saved, { action: 'toggleSplit' as const, strokes: [] }]
-    expect(effectiveKeyboardShortcuts(removed)).toEqual([...removed, SCREENSHOT])
+    // Ctrl+K is taken by the saved quick create, so no command palette default.
+    expect(effectiveKeyboardShortcuts(removed)).toEqual([
+      ...removed,
+      ...addedDefaults('toggleSplit', 'commandPalette')
+    ])
+    expect(effectiveKeyboardShortcuts(removed)).toContainEqual(SCREENSHOT)
     expect(shortcutsMatchingPrefix(effectiveKeyboardShortcuts(removed), ['Ctrl+\\'])).toEqual([])
     const clash = [{ action: 'goHome' as const, strokes: ['Ctrl+\\'] }]
-    expect(effectiveKeyboardShortcuts(clash)).toEqual([...clash, SCREENSHOT])
+    expect(effectiveKeyboardShortcuts(clash)).toEqual([
+      ...clash,
+      ...addedDefaults('toggleSplit', 'goHome')
+    ])
     // A saved Alt+Shift+S on another action keeps it; no screenshot default then.
     const taken = [{ action: 'goHome' as const, strokes: ['Alt+Shift+S'] }]
     expect(effectiveKeyboardShortcuts(taken)).toEqual([
       ...taken,
-      { action: 'toggleSplit', strokes: ['Ctrl+\\'] }
+      ...addedDefaults('screenshotArea', 'goHome')
     ])
   })
 })

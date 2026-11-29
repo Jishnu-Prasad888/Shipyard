@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { useEscapeToClose } from '../../hooks/useEscapeToClose'
 import { X } from 'lucide-react'
 import { useResizableDialog } from '../../hooks/useResizableDialog'
 import { ResizeHandle } from '../common/ResizeHandle'
@@ -20,6 +21,7 @@ const PRESET_COLORS = [
 ]
 
 export const CreateColumnModal: React.FC<CreateColumnModalProps> = ({ onClose, onCreate }) => {
+  useEscapeToClose(onClose)
   const { modalStyle, handleResizeStart, resetSize, shouldIgnoreOverlayClick } = useResizableDialog(
     {
       storageKey: 'shipyard:modal:create-column',

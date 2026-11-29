@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { useEscapeToClose } from '../../hooks/useEscapeToClose'
 import { ink } from '../../lib/ink'
 import { X, Calendar, Tag, CheckSquare, Link2, Plus, Trash2, Search, RotateCcw } from 'lucide-react'
 import { MarkdownEditor } from './MarkdownEditor'
@@ -457,6 +458,8 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({ task, onClos
     if (pendingSaveRef.current) void syncToDb(true)
     else onClose()
   }
+
+  useEscapeToClose(handleClose, !showStatusModal)
 
   const handleSave = () => syncToDb(true)
 

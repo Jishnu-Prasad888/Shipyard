@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { useEscapeToClose } from '../../hooks/useEscapeToClose'
 import { X, Plus, Tag, Github } from 'lucide-react'
 import { normalizeRepo } from '../../lib/github'
 import { useResizableDialog } from '../../hooks/useResizableDialog'
@@ -33,6 +34,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   title = 'Create Project',
   showGitHubRepo = false
 }) => {
+  useEscapeToClose(onClose)
   const { modalStyle, handleResizeStart, resetSize, shouldIgnoreOverlayClick } = useResizableDialog(
     {
       storageKey: 'shipyard:modal:project',

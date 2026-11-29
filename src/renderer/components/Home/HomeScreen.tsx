@@ -1,17 +1,17 @@
-import { Dashboard } from '../Dashboard/Dashboard'
-import { ink } from '../../lib/ink'
-import React, { useEffect, useState, useCallback } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  LayoutDashboard,
-  FolderKanban,
-  KanbanSquare,
-  Plus,
-  FolderOpen,
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
   Clock,
-  ChevronRight,
+  Folder,
+  FolderKanban,
+  FolderOpen,
+  KanbanSquare,
+  ListChecks,
+  Plus,
   Search,
-  X,
-  GripVertical
+  X
 } from 'lucide-react'
 import {
   DndContext,
@@ -25,113 +25,199 @@ import {
   useSensor,
   useSensors
 } from '@dnd-kit/core'
+import { Dashboard } from '../Dashboard/Dashboard'
+import { ink } from '../../lib/ink'
 import { ProjectModal } from '../Projects/ProjectModal'
 import { workspaceWithDescendants } from '../../lib/hierarchy'
+import { loadWorkspaceData } from '../../lib/workspaceData'
+import { tasksInScope, type DashboardData, type TaskEntry } from '../../lib/dashboard'
+import { FOCUS_FILTER_EVENT } from '../../lib/navigation'
+import { readRecentViews } from '../../lib/recent'
+import { openQuickCreate } from '../../lib/overlays'
 
 interface HomeScreenProps {
   onSelectProject: (projectId: string) => void
   onSelectBoard: (boardId: string) => void
   dataVersion?: number
   onDataChange?: () => void
+  /** 'all', 'unassigned' or a workspace id. */
+  workspaceFilter: string
+  onWorkspaceFilterChange: (filter: string) => void
 }
 
-interface Workspace {
-  id: string
-  name: string
-  color: string
-  parentWorkspaceId?: string | null
+interface ProjectStats {
+  total: number
+  done: number
+  overdue: number
+  dueSoon: number
+  nextDeadline?: number
+  lastActivity?: number
 }
-interface Project {
-  id: string
-  name: string
-  color: string
-  workspaceId?: string | null
-  description?: string
-  tags?: string
-  createdAt: number
+
+const DAY = 24 * 60 * 60 * 1000
+
+const statsFor = (entries: TaskEntry[], now: number): ProjectStats => {
+  const stats: ProjectStats = { total: 0, done: 0, overdue: 0, dueSoon: 0 }
+  for (const entry of entries) {
+    stats.total++
+    if (entry.done) stats.done++
+    const updated = entry.task.updatedAt || entry.task.createdAt
+    if (updated && (!stats.lastActivity || updated > stats.lastActivity)) {
+      stats.lastActivity = updated
+    }
+    const deadline = entry.task.deadline
+    if (entry.done || !deadline) continue
+    if (deadline < now) stats.overdue++
+    else {
+      if (deadline <= now + 7 * DAY) stats.dueSoon++
+      if (!stats.nextDeadline || deadline < stats.nextDeadline) stats.nextDeadline = deadline
+    }
+  }
+  return stats
 }
-interface BoardSummary {
-  id: string
-  name: string
-  projectId: string
-  color?: string
-  createdAt: number
-  description?: string
+
+const relativeDay = (time: number, now: number): string => {
+  const startOfToday = new Date(now).setHours(0, 0, 0, 0)
+  const days = Math.floor((time - startOfToday) / DAY)
+  if (days === 0) return 'today'
+  if (days === 1) return 'tomorrow'
+  if (days === -1) return 'yesterday'
+  if (days > 1 && days < 7) return `in ${days} days`
+  if (days < -1 && days > -30) return `${-days} days ago`
+  return new Date(time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+const greeting = (now: number): string => {
+  const hour = new Date(now).getHours()
+  if (hour < 5) return 'Working late'
+  if (hour < 12) return 'Good morning'
+  if (hour < 18) return 'Good afternoon'
+  return 'Good evening'
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   onSelectProject,
   onSelectBoard,
   dataVersion,
-  onDataChange
+  onDataChange,
+  workspaceFilter,
+  onWorkspaceFilterChange
 }) => {
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const [projects, setProjects] = useState<Project[]>([])
-  const [boards, setBoards] = useState<BoardSummary[]>([])
+  const [data, setData] = useState<DashboardData | null>(null)
   const [filter, setFilter] = useState('')
   const [showCreateProject, setShowCreateProject] = useState(false)
-  const [activeWorkspace, setActiveWorkspace] = useState<string | 'all' | 'unassigned'>('all')
+  const [now, setNow] = useState(() => Date.now())
+  const filterRef = useRef<HTMLInputElement>(null)
 
   const loadAll = useCallback(async () => {
-    const [workspaceData, projectData, boardData] = await Promise.all([
-      window.electron.db.findAll('workspaces'),
-      window.electron.db.findAll('projects'),
-      window.electron.db.findAll('boards')
-    ])
-    setWorkspaces(workspaceData)
-    setProjects(projectData)
-    setBoards(boardData)
+    try {
+      setData(await loadWorkspaceData())
+      setNow(Date.now())
+    } catch {
+      setData(
+        (current) =>
+          current || {
+            workspaces: [],
+            projects: [],
+            boards: [],
+            columns: [],
+            tasks: [],
+            subtasks: []
+          }
+      )
+    }
   }, [])
 
   useEffect(() => {
-    loadAll()
-  }, [dataVersion])
+    void loadAll()
+  }, [loadAll, dataVersion])
 
-  const handleCreateProject = async (projectData: any) => {
-    await window.electron.db.create('projects', {
-      ...projectData,
-      workspaceId: null,
-      boardIds: JSON.stringify([]),
-      createdAt: Date.now(),
-      updatedAt: Date.now()
-    })
-    loadAll()
-    setShowCreateProject(false)
-  }
+  useEffect(() => {
+    const reload = (): void => void loadAll()
+    const focus = (): void => filterRef.current?.focus()
+    window.addEventListener('reload-projects', reload)
+    window.addEventListener(FOCUS_FILTER_EVENT, focus)
+    return () => {
+      window.removeEventListener('reload-projects', reload)
+      window.removeEventListener(FOCUS_FILTER_EVENT, focus)
+    }
+  }, [loadAll])
 
-  const boardsForProject = (projectId: string) =>
-    boards.filter((board) => board.projectId === projectId)
-
-  // A workspace's view includes projects in its sub-workspaces.
-  const activeWorkspaceIds =
-    activeWorkspace === 'all' || activeWorkspace === 'unassigned'
-      ? null
-      : workspaceWithDescendants(workspaces, activeWorkspace)
-
+  const workspaces = data?.workspaces || []
+  const projects = data?.projects || []
+  const boards = data?.boards || []
+  const knownWorkspaceIds = new Set(workspaces.map((workspace) => workspace.id))
   // Projects whose workspace no longer exists count as unassigned, so they
   // never vanish from every tab (the dashboard uses the same rule).
-  const knownWorkspaceIds = new Set(workspaces.map((workspace) => workspace.id))
-  const isUnassigned = (project: Project) =>
+  const isUnassigned = (project: { workspaceId?: string | null }) =>
     !project.workspaceId || !knownWorkspaceIds.has(project.workspaceId)
 
-  const filteredProjects = projects.filter((project) => {
-    const matchesWorkspace =
-      activeWorkspace === 'all' ||
-      (activeWorkspace === 'unassigned'
+  const activeWorkspaceIds =
+    workspaceFilter === 'all' || workspaceFilter === 'unassigned'
+      ? null
+      : workspaceWithDescendants(workspaces, workspaceFilter)
+
+  const statsByProject = useMemo(() => {
+    const map = new Map<string, ProjectStats>()
+    if (!data) return map
+    const byProject = new Map<string, TaskEntry[]>()
+    for (const entry of tasksInScope(data, { kind: 'all' })) {
+      const list = byProject.get(entry.project.id) || []
+      list.push(entry)
+      byProject.set(entry.project.id, list)
+    }
+    for (const project of data.projects) {
+      map.set(project.id, statsFor(byProject.get(project.id) || [], now))
+    }
+    return map
+  }, [data, now])
+
+  const inScope = projects.filter((project) =>
+    workspaceFilter === 'all'
+      ? true
+      : workspaceFilter === 'unassigned'
         ? isUnassigned(project)
-        : !!project.workspaceId && !!activeWorkspaceIds?.has(project.workspaceId))
-    const matchesFilter = !filter || project.name.toLowerCase().includes(filter.toLowerCase())
-    return matchesWorkspace && matchesFilter
-  })
+        : !!project.workspaceId && !!activeWorkspaceIds?.has(project.workspaceId)
+  )
+  const text = filter.trim().toLowerCase()
+  const visibleProjects = inScope
+    .filter(
+      (project) =>
+        !text ||
+        project.name.toLowerCase().includes(text) ||
+        boards.some(
+          (board) => board.projectId === project.id && board.name.toLowerCase().includes(text)
+        )
+    )
+    // Most recently active first, so what you're working on is up top.
+    .sort(
+      (a, b) =>
+        (statsByProject.get(b.id)?.lastActivity || 0) -
+          (statsByProject.get(a.id)?.lastActivity || 0) || a.name.localeCompare(b.name)
+    )
 
-  const recentBoards = [...boards]
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-    .slice(0, 6)
+  const totals = inScope.reduce(
+    (sum, project) => {
+      const stats = statsByProject.get(project.id)
+      if (!stats) return sum
+      sum.open += stats.total - stats.done
+      sum.overdue += stats.overdue
+      sum.dueSoon += stats.dueSoon
+      return sum
+    },
+    { open: 0, overdue: 0, dueSoon: 0 }
+  )
 
-  const unassignedCount = projects.filter(isUnassigned).length
+  const activeWorkspace = workspaces.find((workspace) => workspace.id === workspaceFilter)
+  const title =
+    workspaceFilter === 'all'
+      ? greeting(now)
+      : workspaceFilter === 'unassigned'
+        ? 'Projects without a workspace'
+        : activeWorkspace?.name || 'Workspace'
 
-  // Workspaces in tree order with their depth, so nesting is visible.
-  const orderedWorkspaces: { workspace: Workspace; depth: number }[] = []
+  // Workspace chips in tree order (sub-workspaces after their parent).
+  const orderedWorkspaces: { workspace: (typeof workspaces)[number]; depth: number }[] = []
   const visit = (parentId: string | null, depth: number, seen: Set<string>) => {
     for (const workspace of workspaces) {
       if ((workspace.parentWorkspaceId || null) !== parentId || seen.has(workspace.id)) continue
@@ -142,8 +228,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   }
   const visited = new Set<string>()
   visit(null, 0, visited)
-  // Workspaces whose parent no longer exists are shown at the top level,
-  // with their own sub-workspaces still nested under them.
   for (const workspace of workspaces) {
     if (visited.has(workspace.id)) continue
     visited.add(workspace.id)
@@ -151,9 +235,39 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     visit(workspace.id, 1, visited)
   }
 
+  const recent = useMemo(() => {
+    if (!data) return []
+    return readRecentViews()
+      .map((view) => {
+        if (view.kind !== 'board') return null
+        const board = data.boards.find((candidate) => candidate.id === view.boardId)
+        if (!board) return null
+        const project = data.projects.find((candidate) => candidate.id === board.projectId)
+        return { board, project }
+      })
+      .filter((item): item is NonNullable<typeof item> => !!item)
+      .slice(0, 4)
+    // Re-read when the data reloads (after navigating back here).
+  }, [data])
+
+  const handleCreateProject = async (projectData: any) => {
+    const created = await window.electron.db.create('projects', {
+      ...projectData,
+      workspaceId:
+        workspaceFilter === 'all' || workspaceFilter === 'unassigned' ? null : workspaceFilter,
+      boardIds: JSON.stringify([]),
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    })
+    setShowCreateProject(false)
+    window.dispatchEvent(new CustomEvent('reload-projects'))
+    onDataChange?.()
+    if (created?.id) onSelectProject(created.id)
+  }
+
+  // ── Drag a project card onto a workspace chip to move it ──
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
   const [draggingProjectId, setDraggingProjectId] = useState<string | null>(null)
-  const draggingProject = draggingProjectId !== null
   const draggedProject = projects.find((candidate) => candidate.id === draggingProjectId)
 
   const handleDragEnd = async ({ active, over }: DragEndEvent) => {
@@ -161,6 +275,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     if (!over || active.data.current?.type !== 'home-project') return
     const workspaceId =
       over.id === 'home-unassigned' ? null : String(over.data.current?.workspaceId)
+    if (over.id === 'home-all') return
     const project = projects.find((candidate) => candidate.id === active.data.current?.projectId)
     if (!project || (project.workspaceId || null) === workspaceId) return
     try {
@@ -168,6 +283,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       await loadAll()
       window.dispatchEvent(new CustomEvent('reload-projects'))
       onDataChange?.()
+      const target = workspaces.find((workspace) => workspace.id === workspaceId)
+      window.dispatchEvent(
+        new CustomEvent('show-toast', {
+          detail: {
+            message: `Moved “${project.name}” to ${target ? target.name : 'no workspace'}`
+          }
+        })
+      )
     } catch (error) {
       window.dispatchEvent(
         new CustomEvent('show-toast', { detail: { message: `Could not move: ${String(error)}` } })
@@ -175,89 +298,65 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   }
 
-  return (
-    <div className="h-full flex flex-col overflow-hidden">
-      {/* ── TOP BAR ── */}
+  if (!data) {
+    return (
       <div
-        className="aero-panel flex items-center justify-between px-6 py-4 border-b shrink-0 rounded-none!"
-        style={{
-          borderColor: 'var(--color-border-strong)',
-          background: 'var(--color-surface)',
-          boxShadow: 'var(--shadow-brutal)'
-        }}
+        className="h-full flex items-center justify-center text-sm"
+        style={{ color: 'var(--color-muted)' }}
       >
-        <div className="flex items-center gap-3">
-          <div
-            className="w-10 h-10 flex items-center justify-center border rounded-md"
-            style={{
-              background: 'var(--color-primary)',
-              borderColor: 'var(--color-border-strong)',
-              boxShadow: 'var(--shadow-brutal-sm)'
-            }}
-          >
-            <LayoutDashboard className="w-5 h-5" style={{ color: 'var(--color-on-primary)' }} />
-          </div>
-          <div>
-            <h1
-              className="text-xl font-black uppercase tracking-tight leading-none"
-              style={{ color: 'var(--color-text)' }}
-            >
-              Workspace Overview
-            </h1>
-            <p
-              className="text-[11px] font-black uppercase tracking-[0.24em] leading-none mt-1"
-              style={{ color: 'var(--color-muted)' }}
-            >
-              {projects.length} projects · {boards.length} boards
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {/* Filter input */}
-          <div className="relative">
-            <Search
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none"
-              style={{ color: 'var(--color-muted)' }}
-            />
-            <input
-              type="text"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter..."
-              className="aero-input pl-10 pr-10 py-2 text-sm font-semibold focus:outline-none w-48"
-              style={{
-                borderColor: 'var(--color-border-strong)',
-                background: 'var(--color-surface-2)',
-                color: 'var(--color-text)',
-                boxShadow: 'var(--shadow-brutal-sm)'
-              }}
-            />
-            {filter && (
-              <button
-                onClick={() => setFilter('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2"
-                style={{ color: 'var(--color-muted)' }}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          <button
-            onClick={() => setShowCreateProject(true)}
-            className="btn-primary text-xs uppercase tracking-wider"
-          >
-            <Plus className="w-4 h-4 stroke-[3px]" />
-            Create Project
-          </button>
-        </div>
+        Loading…
       </div>
+    )
+  }
+
+  if (projects.length === 0 && workspaces.length === 0) {
+    return (
+      <Welcome
+        onCreateProject={() => setShowCreateProject(true)}
+        showCreate={showCreateProject}
+        onCloseCreate={() => setShowCreateProject(false)}
+        onCreate={handleCreateProject}
+      />
+    )
+  }
+
+  return (
+    <div className="max-w-[1320px] mx-auto px-5 @3xl:px-10 py-6 @3xl:py-10 flex flex-col gap-8">
+      {/* ── Heading ── */}
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-[22px] font-semibold tracking-tight truncate">{title}</h1>
+          <p
+            className="text-[13px] mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1"
+            style={{ color: 'var(--color-muted)' }}
+          >
+            <span>
+              {inScope.length} {inScope.length === 1 ? 'project' : 'projects'}
+            </span>
+            <span aria-hidden>·</span>
+            <span>{totals.open} open tasks</span>
+            {totals.overdue > 0 && (
+              <>
+                <span aria-hidden>·</span>
+                <span style={{ color: 'var(--color-alert)' }}>{totals.overdue} overdue</span>
+              </>
+            )}
+            {totals.dueSoon > 0 && (
+              <>
+                <span aria-hidden>·</span>
+                <span>{totals.dueSoon} due this week</span>
+              </>
+            )}
+          </p>
+        </div>
+        <button onClick={() => setShowCreateProject(true)} className="btn-primary">
+          <Plus className="w-4 h-4" />
+          New project
+        </button>
+      </header>
 
       <DndContext
         sensors={sensors}
-        // The drop target is whatever is under the pointer, not whatever the
-        // (large) project card overlaps most.
         collisionDetection={pointerWithin}
         onDragStart={({ active }: DragStartEvent) =>
           setDraggingProjectId(String(active.data.current?.projectId ?? ''))
@@ -265,384 +364,206 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onDragEnd={handleDragEnd}
         onDragCancel={() => setDraggingProjectId(null)}
       >
-        <div className="flex-1 flex overflow-hidden">
-          {/* Workspace filters (only useful once workspaces exist) */}
-          {workspaces.length > 0 && (
-            <div
-              className="aero-panel w-48 shrink-0 border-r flex flex-col overflow-y-auto rounded-none!"
-              style={{
-                borderColor: 'var(--color-border-strong)',
-                background: 'var(--color-surface)',
-                boxShadow: 'var(--shadow-brutal)'
-              }}
-            >
-              <div
-                className="aero-section-title px-4 py-3 text-[10px] font-semibold tracking-[0.12em] border-b"
-                style={{ borderColor: 'var(--color-border-strong)', color: 'var(--color-muted)' }}
-              >
-                Workspaces
-              </div>
-
-              <div className="space-y-2 px-2 py-3">
-                {/* All */}
-                <button
-                  onClick={() => setActiveWorkspace('all')}
-                  className="flex items-center gap-2 px-3 py-2.5 text-left transition-all duration-100"
-                  style={{
-                    border: '2px solid',
-                    borderColor: activeWorkspace === 'all' ? 'var(--color-primary)' : 'transparent',
-                    background:
-                      activeWorkspace === 'all' ? 'var(--color-primary-soft)' : 'transparent',
-                    color: 'var(--color-text)',
-                    boxShadow: activeWorkspace === 'all' ? 'var(--shadow-brutal-sm)' : 'none'
-                  }}
-                >
-                  <FolderOpen className="w-4 h-4 shrink-0" />
-                  <span className="text-xs font-black uppercase tracking-wide flex-1">All</span>
-                  <span className="text-[10px] font-black opacity-70">{projects.length}</span>
-                </button>
-
-                {/* Workspace tabs (drop a project on one to move it there) */}
-                {orderedWorkspaces.map(({ workspace, depth }) => {
-                  // Matches the list shown when it is selected (includes sub-workspaces).
-                  const subtree = workspaceWithDescendants(workspaces, workspace.id)
-                  const workspaceProjectCount = projects.filter(
-                    (project) => !!project.workspaceId && subtree.has(project.workspaceId)
-                  ).length
-                  const isActive = activeWorkspace === workspace.id
-                  return (
-                    <WorkspaceDropTarget
-                      key={workspace.id}
-                      id={`home-workspace:${workspace.id}`}
-                      workspaceId={workspace.id}
-                    >
-                      {(isOver) => (
-                        <button
-                          onClick={() => setActiveWorkspace(workspace.id)}
-                          className="w-full flex items-center gap-2 px-3 py-2.5 text-left transition-all duration-100"
-                          style={{
-                            marginLeft: depth * 10,
-                            width: `calc(100% - ${depth * 10}px)`,
-                            border: '2px solid',
-                            borderColor:
-                              isActive || isOver ? ink(workspace.color, '#2563eb') : 'transparent',
-                            background:
-                              isActive || isOver
-                                ? ink(workspace.color, '#2563eb') + (isOver ? '33' : '1a')
-                                : 'transparent',
-                            color: 'var(--color-text)',
-                            boxShadow: isActive ? 'var(--shadow-brutal-sm)' : 'none'
-                          }}
-                        >
-                          <div
-                            className="w-2.5 h-2.5 border-2 shrink-0"
-                            style={{
-                              background: ink(workspace.color, '#2563eb'),
-                              borderColor: 'var(--color-border-strong)'
-                            }}
-                          />
-                          <span className="text-xs font-black uppercase tracking-wide flex-1 truncate">
-                            {workspace.name}
-                          </span>
-                          <span className="text-[10px] font-black opacity-70">
-                            {workspaceProjectCount}
-                          </span>
-                        </button>
-                      )}
-                    </WorkspaceDropTarget>
-                  )
-                })}
-
-                {/* Unassigned (always a drop target while a project is dragged) */}
-                {(unassignedCount > 0 || draggingProject) && (
-                  <WorkspaceDropTarget id="home-unassigned" workspaceId={null}>
-                    {(isOver) => (
-                      <button
-                        onClick={() => setActiveWorkspace('unassigned')}
-                        className="w-full flex items-center gap-2 px-3 py-2.5 text-left transition-all duration-100"
-                        style={{
-                          border: '2px solid',
-                          borderColor:
-                            activeWorkspace === 'unassigned' || isOver
-                              ? 'var(--color-muted)'
-                              : 'transparent',
-                          background:
-                            activeWorkspace === 'unassigned' || isOver
-                              ? 'rgba(54,80,107,0.16)'
-                              : 'transparent',
-                          color:
-                            activeWorkspace === 'unassigned'
-                              ? 'var(--color-text)'
-                              : 'var(--color-muted)',
-                          boxShadow:
-                            activeWorkspace === 'unassigned' ? 'var(--shadow-brutal-sm)' : 'none'
-                        }}
-                      >
-                        <FolderKanban className="w-4 h-4 shrink-0 opacity-70" />
-                        <span className="text-xs font-black uppercase tracking-wide flex-1">
-                          Unassigned Projects
-                        </span>
-                        <span className="text-[10px] font-black opacity-70">{unassignedCount}</span>
-                      </button>
-                    )}
-                  </WorkspaceDropTarget>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ── RIGHT: MAIN CONTENT ── */}
-          <div className="flex-1 overflow-auto px-6 py-5 space-y-8">
-            {/* Dashboard widgets; "follow the overview" widgets use the workspace tab */}
-            <Dashboard dataVersion={dataVersion ?? 0} overview={activeWorkspace} />
-
-            {/* Recent boards */}
-            {recentBoards.length > 0 && activeWorkspace === 'all' && !filter && (
-              <section>
-                <div className="flex items-center gap-2 mb-3">
-                  <Clock className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />
-                  <h2
-                    className="text-[10px] font-black uppercase tracking-widest"
-                    style={{ color: 'var(--color-muted)' }}
-                  >
-                    Recent Boards
-                  </h2>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                  {recentBoards.map((board) => {
-                    const project = projects.find((candidate) => candidate.id === board.projectId)
-                    const c = ink(project?.color, '#2563eb')
-                    return (
-                      <button
-                        key={board.id}
-                        onClick={() => onSelectBoard(board.id)}
-                        className="card group text-left p-3 transition-all duration-150"
-                        style={{
-                          borderColor: c,
-                          background: c + '10',
-                          boxShadow: `var(--shadow-brutal-sm)`
-                        }}
-                        onMouseOver={(e) => {
-                          e.currentTarget.style.filter = 'brightness(1.04)'
-                          e.currentTarget.style.boxShadow = `var(--shadow-brutal)`
-                        }}
-                        onMouseOut={(e) => {
-                          e.currentTarget.style.filter = ''
-                          e.currentTarget.style.boxShadow = `var(--shadow-brutal-sm)`
-                        }}
-                      >
-                        <KanbanSquare className="w-5 h-5 mb-2" style={{ color: c }} />
-                        <div
-                          className="text-[11px] font-black uppercase leading-tight break-words whitespace-pre-wrap"
-                          style={{ color: 'var(--color-text)' }}
-                        >
-                          {board.name}
-                        </div>
-                        {project && (
-                          <div
-                            className="text-[9px] font-bold mt-1 break-words whitespace-pre-wrap"
-                            style={{ color: c }}
-                          >
-                            {project.name}
-                          </div>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* Projects and boards */}
-            {filteredProjects.length === 0 ? (
-              <div
-                className="aero-panel py-24 flex flex-col items-center gap-4 border border-dashed"
-                style={{ borderColor: 'var(--color-border)' }}
-              >
-                <FolderOpen
-                  className="w-12 h-12 opacity-20"
-                  style={{ color: 'var(--color-primary)' }}
+        {/* ── Workspace filter ── */}
+        {workspaces.length > 0 && (
+          <div
+            className="flex flex-wrap items-center gap-1 -mt-3"
+            role="tablist"
+            aria-label="Workspaces"
+          >
+            <WorkspaceChip
+              id="home-all"
+              workspaceId={null}
+              label="All"
+              count={projects.length}
+              active={workspaceFilter === 'all'}
+              onClick={() => onWorkspaceFilterChange('all')}
+              droppable={false}
+            />
+            {orderedWorkspaces.map(({ workspace, depth }) => {
+              const subtree = workspaceWithDescendants(workspaces, workspace.id)
+              const count = projects.filter(
+                (project) => !!project.workspaceId && subtree.has(project.workspaceId)
+              ).length
+              return (
+                <WorkspaceChip
+                  key={workspace.id}
+                  id={`home-workspace:${workspace.id}`}
+                  workspaceId={workspace.id}
+                  label={workspace.name}
+                  sub={depth > 0}
+                  color={ink(workspace.color, '#4f46e5')}
+                  count={count}
+                  active={workspaceFilter === workspace.id}
+                  onClick={() => onWorkspaceFilterChange(workspace.id)}
+                  droppable={!!draggingProjectId}
                 />
-                <div className="text-center">
-                  <p
-                    className="font-black text-base uppercase tracking-wider"
-                    style={{ color: 'var(--color-muted)' }}
-                  >
-                    {filter ? `No results for "${filter}"` : 'No projects here yet'}
-                  </p>
-                  {!filter && (
-                    <p
-                      className="text-sm font-semibold mt-2 max-w-sm"
-                      style={{ color: 'var(--color-muted)' }}
-                    >
-                      Create a project, then add a board to it. Boards hold columns of tasks you can
-                      drag between stages.
-                    </p>
-                  )}
-                  {!filter && (
-                    <button
-                      onClick={() => setShowCreateProject(true)}
-                      className="btn-primary mt-4 text-xs uppercase tracking-wider"
-                    >
-                      <Plus className="w-4 h-4 stroke-[3px]" />
-                      Create Project
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-6">
-                {filteredProjects.map((project) => {
-                  const projectBoards = boardsForProject(project.id).filter(
-                    (board) => !filter || board.name.toLowerCase().includes(filter.toLowerCase())
-                  )
-                  const projectColor = ink(project.color, '#2563eb')
-                  const workspace = workspaces.find(
-                    (candidate) => candidate.id === project.workspaceId
-                  )
-
-                  return (
-                    <DraggableProject key={project.id} projectId={project.id}>
-                      {(handle) => (
-                        <section>
-                          {/* Project header */}
-                          <div
-                            className="aero-panel flex items-center gap-3 mb-3 px-3 py-2"
-                            style={{
-                              background: 'var(--color-surface-2)',
-                              border: '1px solid var(--color-border)',
-                              boxShadow: 'var(--shadow-brutal-sm)'
-                            }}
-                          >
-                            {workspaces.length > 0 && handle}
-                            <div
-                              className="w-2.5 h-8 rounded-full shrink-0"
-                              style={{
-                                background: projectColor,
-                                boxShadow: `0 12px 28px ${projectColor}33`
-                              }}
-                            />
-                            <h2
-                              className="font-semibold text-sm uppercase tracking-wide"
-                              style={{ color: 'var(--color-text)' }}
-                            >
-                              {project.name}
-                            </h2>
-                            {workspace && (
-                              <span
-                                className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 border rounded-full"
-                                style={{
-                                  borderColor: ink(workspace.color, projectColor),
-                                  color: ink(workspace.color, projectColor)
-                                }}
-                              >
-                                {workspace.name}
-                              </span>
-                            )}
-                            <div
-                              className="h-px flex-1"
-                              style={{ background: projectColor + '30' }}
-                            />
-                            <button
-                              onClick={() => onSelectProject(project.id)}
-                              className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide px-3 py-1.5 rounded-full transition-all duration-150"
-                              style={{
-                                color: projectColor,
-                                background: 'rgba(255,255,255,0.04)',
-                                border: '1px solid var(--color-border)'
-                              }}
-                            >
-                              View Project
-                              <ChevronRight className="w-3 h-3" />
-                            </button>
-                          </div>
-
-                          {/* Board grid */}
-                          {projectBoards.length === 0 ? (
-                            <div
-                              className="aero-panel px-4 py-3 border border-dashed text-[10px] font-semibold tracking-wider"
-                              style={{
-                                borderColor: projectColor + '70',
-                                color: 'var(--color-muted)'
-                              }}
-                            >
-                              No boards yet. Open the project to create one.
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
-                              {projectBoards.map((board) => (
-                                <button
-                                  key={board.id}
-                                  onClick={() => onSelectBoard(board.id)}
-                                  className="card group text-left p-3 transition-all duration-150 relative overflow-hidden"
-                                  style={{
-                                    borderColor: 'var(--color-border)',
-                                    background: 'var(--color-surface)',
-                                    boxShadow: 'var(--shadow-brutal-sm)'
-                                  }}
-                                  onMouseOver={(e) => {
-                                    e.currentTarget.style.borderColor = projectColor
-                                    e.currentTarget.style.filter = 'brightness(1.04)'
-                                    e.currentTarget.style.boxShadow = `var(--shadow-brutal)`
-                                  }}
-                                  onMouseOut={(e) => {
-                                    e.currentTarget.style.borderColor = 'var(--color-border)'
-                                    e.currentTarget.style.filter = ''
-                                    e.currentTarget.style.boxShadow = 'var(--shadow-brutal-sm)'
-                                  }}
-                                >
-                                  {/* Top accent */}
-                                  <div
-                                    className="absolute top-0 left-0 right-0 h-1"
-                                    style={{ background: projectColor }}
-                                  />
-                                  <KanbanSquare
-                                    className="w-4 h-4 mb-2"
-                                    style={{ color: projectColor }}
-                                  />
-                                  <div
-                                    className="font-black text-xs uppercase tracking-wide leading-tight break-words whitespace-pre-wrap"
-                                    style={{ color: 'var(--color-text)' }}
-                                  >
-                                    {board.name}
-                                  </div>
-                                  <div className="flex items-center justify-between mt-2">
-                                    <LayoutDashboard
-                                      className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity"
-                                      style={{ color: projectColor }}
-                                    />
-                                    <ChevronRight
-                                      className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity"
-                                      style={{ color: projectColor }}
-                                    />
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </section>
-                      )}
-                    </DraggableProject>
-                  )
-                })}
-              </div>
+              )
+            })}
+            {(projects.some(isUnassigned) || draggingProjectId) && (
+              <WorkspaceChip
+                id="home-unassigned"
+                workspaceId={null}
+                label="No workspace"
+                count={projects.filter(isUnassigned).length}
+                active={workspaceFilter === 'unassigned'}
+                onClick={() => onWorkspaceFilterChange('unassigned')}
+                droppable={!!draggingProjectId}
+              />
+            )}
+            {draggingProjectId && (
+              <span className="text-xs ml-2" style={{ color: 'var(--color-muted)' }}>
+                Drop on a workspace to move the project
+              </span>
             )}
           </div>
-        </div>
+        )}
+
+        {/* ── Insights first, so they're visible without scrolling ── */}
+        <Dashboard dataVersion={dataVersion ?? 0} overview={workspaceFilter} />
+
+        {/* ── Jump back in ── */}
+        {recent.length > 0 && workspaceFilter === 'all' && !text && (
+          <section>
+            <h2 className="section-label mb-3 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" /> Jump back in
+            </h2>
+            <div className="grid gap-3 grid-cols-1 @xl:grid-cols-2 @5xl:grid-cols-4">
+              {recent.map(({ board, project }) => {
+                const color = ink(board.color || project?.color, '#4f46e5')
+                return (
+                  <button
+                    key={board.id}
+                    onClick={() => onSelectBoard(board.id)}
+                    className="card flex items-center gap-3 text-left px-3.5 py-3"
+                  >
+                    <span
+                      className="w-8 h-8 rounded-md flex items-center justify-center shrink-0"
+                      style={{
+                        background: `color-mix(in oklab, ${color} 12%, transparent)`,
+                        color
+                      }}
+                    >
+                      <KanbanSquare className="w-4 h-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-medium truncate">{board.name}</span>
+                      <span
+                        className="block text-xs truncate"
+                        style={{ color: 'var(--color-muted)' }}
+                      >
+                        {project?.name}
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* ── Projects ── */}
+        <section>
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <h2 className="section-label flex items-center gap-1.5">
+              <FolderKanban className="w-3.5 h-3.5" /> Projects
+              <span className="font-normal normal-case tracking-normal">
+                {visibleProjects.length}
+              </span>
+            </h2>
+            <div className="relative">
+              <Search
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none"
+                style={{ color: 'var(--color-muted)' }}
+              />
+              <input
+                ref={filterRef}
+                type="text"
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setFilter('')
+                    event.currentTarget.blur()
+                  }
+                }}
+                placeholder="Filter projects…"
+                className="aero-input pl-8 pr-8 h-8 text-[13px] w-44 @2xl:w-56"
+                aria-label="Filter projects"
+              />
+              {filter ? (
+                <button
+                  onClick={() => setFilter('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2"
+                  style={{ color: 'var(--color-muted)' }}
+                  aria-label="Clear filter"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              ) : (
+                <span className="kbd absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                  /
+                </span>
+              )}
+            </div>
+          </div>
+          {visibleProjects.length === 0 ? (
+            <div
+              className="py-14 flex flex-col items-center gap-3 border border-dashed text-center"
+              style={{
+                borderColor: 'var(--color-border-strong)',
+                borderRadius: 'var(--radius-lg)'
+              }}
+            >
+              <FolderOpen className="w-8 h-8" style={{ color: 'var(--color-muted)' }} />
+              <p className="text-sm font-medium">
+                {text ? `No projects match “${filter}”` : 'No projects here yet'}
+              </p>
+              {!text && (
+                <button onClick={() => setShowCreateProject(true)} className="btn-primary">
+                  <Plus className="w-4 h-4" /> New project
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid gap-3 grid-cols-1 @2xl:grid-cols-2 @4xl:grid-cols-3 @6xl:grid-cols-4">
+              {visibleProjects.map((project) => {
+                const workspace = workspaces.find(
+                  (candidate) => candidate.id === project.workspaceId
+                )
+                return (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    workspaceName={workspaceFilter === 'all' ? workspace?.name : undefined}
+                    boards={boards.filter((board) => board.projectId === project.id)}
+                    stats={statsByProject.get(project.id)}
+                    now={now}
+                    onOpen={() => onSelectProject(project.id)}
+                  />
+                )
+              })}
+              <button
+                onClick={() => setShowCreateProject(true)}
+                className="add-column-ghost flex items-center justify-center gap-1.5 min-h-[120px] text-[13px]"
+                style={{ borderRadius: 'var(--radius-lg)' }}
+              >
+                <Plus className="w-4 h-4" />
+                New project
+              </button>
+            </div>
+          )}
+        </section>
+
         <DragOverlay dropAnimation={null}>
           {draggedProject && (
             <div
-              className="aero-panel px-3 py-2 text-xs font-black uppercase tracking-wide inline-flex items-center gap-2"
-              style={{
-                background: 'var(--color-surface)',
-                border: `2px solid ${ink(draggedProject.color, '#2563eb')}`,
-                boxShadow: 'var(--shadow-brutal)',
-                color: 'var(--color-text)'
-              }}
+              className="card inline-flex items-center gap-2 text-[13px] font-medium"
+              style={{ boxShadow: 'var(--shadow-window)' }}
             >
-              <FolderKanban
-                className="w-4 h-4"
-                style={{ color: ink(draggedProject.color, '#2563eb') }}
+              <span
+                className="w-2.5 h-2.5 rounded-[3px]"
+                style={{ background: ink(draggedProject.color, '#4f46e5') }}
               />
               {draggedProject.name}
             </div>
@@ -662,38 +583,204 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   )
 }
 
-const WorkspaceDropTarget: React.FC<{
+const WorkspaceChip: React.FC<{
   id: string
   workspaceId: string | null
-  children: (isOver: boolean) => React.ReactNode
-}> = ({ id, workspaceId, children }) => {
-  const { isOver, setNodeRef } = useDroppable({ id, data: { workspaceId } })
-  return <div ref={setNodeRef}>{children(isOver)}</div>
-}
-
-const DraggableProject: React.FC<{
-  projectId: string
-  children: (handle: React.ReactNode) => React.ReactNode
-}> = ({ projectId, children }) => {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-    id: `home-project:${projectId}`,
-    data: { type: 'home-project', projectId }
+  label: string
+  count: number
+  active: boolean
+  onClick: () => void
+  droppable: boolean
+  color?: string
+  sub?: boolean
+}> = ({ id, workspaceId, label, count, active, onClick, droppable, color, sub }) => {
+  const { isOver, setNodeRef } = useDroppable({
+    id,
+    data: { workspaceId },
+    disabled: id === 'home-all'
   })
-  const handle = (
+  const highlighted = active || (droppable && isOver)
+  return (
     <button
-      {...listeners}
-      {...attributes}
-      className="cursor-grab shrink-0 p-1"
-      style={{ color: 'var(--color-muted)' }}
-      title="Drag onto a workspace to move this project"
-      aria-label="Move project to a workspace"
+      ref={setNodeRef}
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className="workspace-chip inline-flex items-center gap-1.5 h-7 px-2.5 text-[13px] border transition-colors"
+      data-active={highlighted || undefined}
+      style={{
+        borderRadius: 'var(--radius-sm)',
+        borderColor: droppable && !highlighted ? 'var(--color-border-strong)' : 'transparent',
+        borderStyle: droppable && !isOver && !active ? 'dashed' : 'solid',
+        fontWeight: active ? 600 : 500
+      }}
     >
-      <GripVertical className="w-4 h-4" />
+      {color && (
+        <Folder className="w-3.5 h-3.5" style={{ color }} fill="currentColor" fillOpacity={0.2} />
+      )}
+      {sub && !color && <span aria-hidden>↳</span>}
+      <span className="max-w-[180px] truncate">{label}</span>
+      <span className="text-xs tabular-nums opacity-70">{count}</span>
     </button>
   )
+}
+
+const ProjectCard: React.FC<{
+  project: { id: string; name: string; color?: string; description?: string }
+  workspaceName?: string
+  boards: Array<{ id: string; name: string; color?: string }>
+  stats?: ProjectStats
+  now: number
+  onOpen: () => void
+}> = ({ project, workspaceName, boards, stats, now, onOpen }) => {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `home-project:${project.id}`,
+    data: { type: 'home-project', projectId: project.id }
+  })
+  const color = ink(project.color, '#4f46e5')
+  const percent = stats && stats.total ? Math.round((stats.done / stats.total) * 100) : 0
+  const allDone = !!stats && stats.total > 0 && stats.done === stats.total
+  const boardLabel = `${boards.length} ${boards.length === 1 ? 'board' : 'boards'}`
+
   return (
-    <div ref={setNodeRef} style={{ opacity: isDragging ? 0.45 : 1 }}>
-      {children(handle)}
+    <div
+      ref={setNodeRef}
+      {...listeners}
+      {...attributes}
+      role="link"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(event) => event.key === 'Enter' && onOpen()}
+      className="card flex flex-col gap-3.5 p-4"
+      style={{ opacity: isDragging ? 0.4 : 1 }}
+      aria-label={`Open project ${project.name}`}
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span
+          className="w-2.5 h-2.5 rounded-full shrink-0"
+          style={{ background: color }}
+          aria-hidden
+        />
+        <h3 className="text-sm font-semibold truncate flex-1" title={project.name}>
+          {project.name}
+        </h3>
+        {stats && stats.total > 0 && (
+          <span className="text-xs tabular-nums shrink-0" style={{ color: 'var(--color-muted)' }}>
+            {percent}%
+          </span>
+        )}
+      </div>
+
+      <div className="progress" title={stats ? `${stats.done} of ${stats.total} tasks done` : ''}>
+        <span
+          style={{
+            width: `${percent}%`,
+            background: allDone ? 'var(--color-status-done)' : color
+          }}
+        />
+      </div>
+
+      <div
+        className="flex items-center gap-x-2.5 gap-y-1 text-xs min-w-0"
+        style={{ color: 'var(--color-muted)' }}
+      >
+        <span className="truncate">
+          {workspaceName ? `${workspaceName} · ` : ''}
+          {stats && stats.total ? `${stats.done}/${stats.total} tasks` : boardLabel}
+        </span>
+        <span className="flex-1" />
+        {stats && stats.overdue > 0 ? (
+          <span
+            className="flex items-center gap-1 font-medium shrink-0"
+            style={{ color: 'var(--color-alert)' }}
+          >
+            <AlertTriangle className="w-3 h-3" />
+            {stats.overdue} overdue
+          </span>
+        ) : allDone ? (
+          <span
+            className="flex items-center gap-1 shrink-0"
+            style={{ color: 'var(--color-status-done)' }}
+          >
+            <CheckCircle2 className="w-3 h-3" /> Done
+          </span>
+        ) : stats?.nextDeadline ? (
+          <span className="flex items-center gap-1 shrink-0">
+            <CalendarClock className="w-3 h-3" />
+            {relativeDay(stats.nextDeadline, now)}
+          </span>
+        ) : null}
+      </div>
     </div>
   )
 }
+
+const Welcome: React.FC<{
+  onCreateProject: () => void
+  showCreate: boolean
+  onCloseCreate: () => void
+  onCreate: (data: any) => void
+}> = ({ onCreateProject, showCreate, onCloseCreate, onCreate }) => (
+  <div className="max-w-2xl mx-auto px-6 py-16">
+    <h1 className="text-2xl font-semibold tracking-tight">Welcome to Shipyard</h1>
+    <p className="text-sm mt-2" style={{ color: 'var(--color-muted)' }}>
+      Everything lives in plain Markdown files in this folder. Here is how it fits together:
+    </p>
+    <ol className="mt-6 space-y-3">
+      {[
+        [
+          Folder,
+          'Workspaces',
+          'Optional groups for related projects, like “Clients” or “Home lab”.'
+        ],
+        [FolderKanban, 'Projects', 'Something you are building or doing. Start here.'],
+        [
+          KanbanSquare,
+          'Boards',
+          'Kanban boards inside a project, with columns such as To do → Done.'
+        ],
+        [ListChecks, 'Tasks', 'Cards on a board, with notes, deadlines, tags and subtasks.']
+      ].map(([Icon, name, text], index) => {
+        const IconComponent = Icon as React.ElementType
+        return (
+          <li key={name as string} className="card flex items-start gap-3 cursor-default">
+            <span
+              className="w-8 h-8 rounded-md flex items-center justify-center shrink-0"
+              style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}
+            >
+              <IconComponent className="w-4 h-4" />
+            </span>
+            <div>
+              <div className="text-sm font-semibold">
+                {index + 1}. {name as string}
+              </div>
+              <div className="text-[13px]" style={{ color: 'var(--color-muted)' }}>
+                {text as string}
+              </div>
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+    <div className="flex flex-wrap gap-2 mt-6">
+      <button onClick={onCreateProject} className="btn-primary">
+        <Plus className="w-4 h-4" /> Create your first project
+      </button>
+      <button onClick={() => openQuickCreate('workspace')} className="btn-secondary">
+        <Folder className="w-4 h-4" /> New workspace
+      </button>
+    </div>
+    <p className="text-xs mt-6" style={{ color: 'var(--color-muted)' }}>
+      Tip: press <span className="kbd">Ctrl</span> <span className="kbd">K</span> anywhere to search
+      and run commands, or <span className="kbd">?</span> to see every shortcut.
+    </p>
+    {showCreate && (
+      <ProjectModal
+        title="Create Project"
+        showGitHubRepo
+        onClose={onCloseCreate}
+        onCreate={onCreate}
+      />
+    )}
+  </div>
+)

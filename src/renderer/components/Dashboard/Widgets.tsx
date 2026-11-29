@@ -164,18 +164,21 @@ const Stat: React.FC<{
   hint?: string
 }> = ({ label, value, icon, hint }) => (
   <div
-    className="flex-1 min-w-[110px] px-3 py-2.5 rounded-md border"
-    style={{ borderColor: 'var(--color-border)', background: 'var(--color-background)' }}
+    className="flex-1 min-w-[110px] px-3.5 py-3 rounded-lg"
+    style={{ background: 'var(--color-surface-2)' }}
     title={hint}
   >
     <div
-      className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider"
+      className="flex items-center gap-1.5 text-xs font-medium"
       style={{ color: 'var(--color-muted)' }}
     >
       {icon}
       {label}
     </div>
-    <div className="text-2xl font-black mt-0.5 tabular-nums" style={{ color: 'var(--color-text)' }}>
+    <div
+      className="text-2xl font-semibold mt-1 tabular-nums"
+      style={{ color: 'var(--color-text)' }}
+    >
       {value}
     </div>
   </div>
@@ -343,8 +346,8 @@ const GitHubWidget: React.FC<{
       )}
       {repos.length > shown.length && (
         <p className="text-[11px] mb-1.5" style={{ color: 'var(--color-muted)' }}>
-          Showing the first {shown.length} of {repos.length} repositories. Narrow the widget&apos;s data
-          source to see the others.
+          Showing the first {shown.length} of {repos.length} repositories. Narrow the widget&apos;s
+          data source to see the others.
         </p>
       )}
     </>

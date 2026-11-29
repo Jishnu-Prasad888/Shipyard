@@ -150,7 +150,7 @@ const DayCell = ({
   return (
     <div
       className="min-h-[100px] p-1.5 border-r-2 border-b-2 flex flex-col gap-1 overflow-hidden"
-      style={{ borderColor: 'var(--color-border-strong)' + '30' }}
+      style={{ borderColor: 'var(--color-border)' }}
     >
       {/* Day number */}
       <div className="flex items-center justify-between">
@@ -318,8 +318,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ dataVersion }) => {
           key={`prev-${i}`}
           className="min-h-[100px] p-1.5 border-r-2 border-b-2"
           style={{
-            borderColor: 'var(--color-border-strong)' + '30',
-            background: 'var(--color-surface-3)' + '40',
+            borderColor: 'var(--color-border)',
+            background: 'color-mix(in oklab, var(--color-surface-3) 25%, transparent)',
             opacity: 0.4
           }}
         >
@@ -354,8 +354,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ dataVersion }) => {
           key={`next-${i}`}
           className="min-h-[100px] p-1.5 border-r-2 border-b-2"
           style={{
-            borderColor: 'var(--color-border-strong)' + '30',
-            background: 'var(--color-surface-3)' + '40',
+            borderColor: 'var(--color-border)',
+            background: 'color-mix(in oklab, var(--color-surface-3) 25%, transparent)',
             opacity: 0.4
           }}
         >
@@ -385,13 +385,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ dataVersion }) => {
             <div
               key={i}
               className="border-r-2"
-              style={{ borderColor: 'var(--color-border)' + '30' }}
+              style={{ borderColor: 'color-mix(in oklab, var(--color-border) 19%, transparent)' }}
             >
               {/* Day header */}
               <div
                 className="p-2 border-b-2 text-center sticky top-0 z-10"
                 style={{
-                  borderColor: 'var(--color-border)' + '30',
+                  borderColor: 'color-mix(in oklab, var(--color-border) 19%, transparent)',
                   background: isToday ? 'var(--color-primary)' : 'var(--color-surface-2)'
                 }}
               >
@@ -868,7 +868,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ dataVersion }) => {
                     key={d}
                     className="py-2 text-center text-[10px] font-black uppercase tracking-widest border-r-2"
                     style={{
-                      borderColor: 'var(--color-border)' + '40',
+                      borderColor: 'color-mix(in oklab, var(--color-border) 25%, transparent)',
                       color: 'var(--color-muted)'
                     }}
                   >
@@ -879,7 +879,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ dataVersion }) => {
               {/* Grid */}
               <div
                 className="grid grid-cols-7 flex-1 overflow-auto border-t-0 border-l-2"
-                style={{ borderColor: 'var(--color-border-strong)' + '30' }}
+                style={{ borderColor: 'var(--color-border)' }}
               >
                 {renderMonth()}
               </div>

@@ -20,11 +20,14 @@ import {
   Pencil,
   Check,
   X,
-  ChevronLeft,
   Trash2,
-  MoveHorizontal,
-  MoveVertical
+  MoveVertical,
+  Columns3,
+  Rows3,
+  KanbanSquare,
+  Search
 } from 'lucide-react'
+import { FOCUS_FILTER_EVENT } from '../../lib/navigation'
 import { Column } from './Column'
 import { CreateColumnModal } from './CreateColumnModal'
 import { getBoardWithDetails } from '../../lib/data'
@@ -70,6 +73,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   onTaskOpenComplete
 }) => {
   const [board, setBoard] = useState<any>(null)
+  const [filter, setFilter] = useState('')
+  const filterRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const focus = (): void => filterRef.current?.focus()
+    window.addEventListener(FOCUS_FILTER_EVENT, focus)
+    return () => window.removeEventListener(FOCUS_FILTER_EVENT, focus)
+  }, [])
   const [columns, setColumns] = useState<any[]>([])
   const [showCreateColumn, setShowCreateColumn] = useState(false)
   const [, setActiveId] = useState<string | null>(null)
@@ -261,16 +271,23 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     }
   }
 
-  const filteredColumns = searchQuery
+  const query = (filter || searchQuery).trim().toLowerCase()
+  const taskMatches = (task: any): boolean =>
+    task.title?.toLowerCase().includes(query) ||
+    task.description?.toLowerCase().includes(query) ||
+    task.status?.name?.toLowerCase().includes(query) ||
+    (Array.isArray(task.tags) &&
+      task.tags.some((tag: any) => tag?.name?.toLowerCase().includes(query)))
+  const filteredColumns = query
     ? columns.map((column) => ({
         ...column,
-        tasks: column.tasks?.filter(
-          (task: any) =>
-            task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            task.description?.toLowerCase().includes(searchQuery.toLowerCase())
-        )
+        tasks: column.tasks?.filter(taskMatches)
       }))
     : columns
+  const shownTasks = filteredColumns.reduce(
+    (total, column) => total + (column.tasks?.length || 0),
+    0
+  )
 
   const totalTasks = columns.reduce((total, column) => total + (column.tasks?.length || 0), 0)
   const boardColor = ink(board?.color, 'var(--color-primary)')
@@ -625,74 +642,96 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   return (
     <div className="h-full flex flex-col">
       {/* ── Board header ── */}
-      <div
-        className="aero-panel mb-4 px-4 py-3"
-        style={{
-          borderColor: 'var(--color-border-strong)',
-          background: 'var(--color-surface)',
-          boxShadow: 'var(--shadow-brutal)'
-        }}
-      >
+      <div className="mb-4">
         {!editing ? (
-          <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3 min-w-0">
-              {onGoBack && (
-                <button
-                  onClick={onGoBack}
-                  className="btn-secondary p-2 shrink-0"
-                  title="Back to project"
-                  aria-label="Back to project"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-              )}
-              <div
-                className="w-1.5 self-stretch shrink-0 rounded-sm"
-                style={{ background: boardColor }}
-              />
+              <span
+                className="w-8 h-8 rounded-md flex items-center justify-center shrink-0"
+                style={{
+                  background: `color-mix(in oklab, ${boardColor} 15%, transparent)`,
+                  color: boardColor
+                }}
+              >
+                <KanbanSquare className="w-4 h-4" />
+              </span>
               <div className="min-w-0">
-                <h1
-                  className="text-xl font-black uppercase tracking-tight truncate"
-                  style={{ color: 'var(--color-text)' }}
-                >
+                <h1 className="text-lg font-semibold tracking-tight truncate leading-tight">
                   {board.name}
                 </h1>
-                <p className="text-xs font-semibold" style={{ color: 'var(--color-muted)' }}>
-                  {columns.length} {columns.length === 1 ? 'column' : 'columns'}, {totalTasks}{' '}
+                <p className="text-xs" style={{ color: 'var(--color-muted)' }}>
+                  {columns.length} {columns.length === 1 ? 'column' : 'columns'} · {totalTasks}{' '}
                   {totalTasks === 1 ? 'task' : 'tasks'}
+                  {query && ` · ${shownTasks} shown`}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="relative">
+                <Search
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none"
+                  style={{ color: 'var(--color-muted)' }}
+                />
+                <input
+                  ref={filterRef}
+                  value={filter}
+                  onChange={(event) => setFilter(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      setFilter('')
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  placeholder="Filter tasks…"
+                  className="aero-input h-8 pl-8 pr-8 text-[13px] w-36 @3xl:w-52"
+                  aria-label="Filter tasks by title, tag or status"
+                />
+                {filter ? (
+                  <button
+                    onClick={() => setFilter('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2"
+                    style={{ color: 'var(--color-muted)' }}
+                    aria-label="Clear filter"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <span className="kbd absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                    /
+                  </span>
+                )}
+              </div>
               <div
-                className="flex overflow-hidden border-2 rounded-md"
+                className="flex p-0.5 gap-0.5 border"
                 style={{
-                  borderColor: 'var(--color-border-strong)',
-                  background: 'var(--color-surface-2)'
+                  borderColor: 'var(--color-border)',
+                  background: 'var(--color-surface-2)',
+                  borderRadius: 'var(--radius-sm)'
                 }}
                 role="group"
                 aria-label="Column layout"
               >
                 {(
                   [
-                    ['horizontal', MoveHorizontal, 'Side by side'],
-                    ['vertical', MoveVertical, 'Stacked in rows']
+                    ['horizontal', Columns3, 'Columns side by side'],
+                    ['vertical', Rows3, 'Columns stacked in rows']
                   ] as const
-                ).map(([value, Icon, label], index) => {
+                ).map(([value, Icon, label]) => {
                   const active = columnOrientation === value
                   return (
                     <button
                       key={value}
                       onClick={() => setColumnOrientation(value)}
-                      className="p-2 transition-colors"
+                      className="p-1.5 transition-colors"
                       title={label}
                       aria-label={label}
                       aria-pressed={active}
                       style={{
-                        background: active ? 'var(--color-primary-soft)' : 'transparent',
+                        borderRadius: 4,
+                        background: active ? 'var(--color-surface)' : 'transparent',
                         color: active ? 'var(--color-text)' : 'var(--color-muted)',
-                        borderLeft: index ? '2px solid var(--color-border-strong)' : undefined
+                        boxShadow: active ? 'var(--shadow-control)' : undefined
                       }}
                     >
                       <Icon className="w-4 h-4" />
@@ -700,13 +739,18 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                   )
                 })}
               </div>
-              <button onClick={openEdit} className="btn-secondary text-xs px-3">
+              <button
+                onClick={openEdit}
+                className="btn-secondary px-2 @3xl:px-3"
+                title="Rename or recolor board"
+                aria-label="Edit board"
+              >
                 <Pencil className="w-3.5 h-3.5" />
-                Edit
+                <span className="hidden @3xl:inline">Edit</span>
               </button>
               <button
                 onClick={handleDeleteBoard}
-                className="btn-secondary p-2 board-delete-button"
+                className="aero-icon-button p-2 board-delete-button"
                 title="Delete board"
                 aria-label="Delete board"
               >
@@ -714,10 +758,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
               </button>
               <button
                 onClick={() => setShowCreateColumn(true)}
-                className="btn-primary text-xs uppercase tracking-wider px-4"
+                className="btn-primary px-2 @2xl:px-3"
+                title="Add column"
+                aria-label="Add column"
               >
-                <Plus className="w-4 h-4 stroke-[3px]" />
-                Add Column
+                <Plus className="w-4 h-4" />
+                <span className="hidden @2xl:inline">Add column</span>
               </button>
             </div>
           </div>
@@ -910,12 +956,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 <div className="flex items-center justify-center">
                   <button
                     onClick={() => setShowCreateColumn(true)}
-                    className="btn-secondary w-full max-w-sm h-fit p-5 border border-dashed"
+                    className="add-column-ghost w-full max-w-sm h-fit p-4 flex items-center justify-center gap-2 text-[13px]"
                   >
-                    <span className="flex items-center justify-center gap-3 font-black text-sm uppercase tracking-wider">
-                      <Plus className="w-5 h-5 stroke-[3px]" />
-                      Add Column
-                    </span>
+                    <Plus className="w-4 h-4" />
+                    Add column
                   </button>
                 </div>
               </div>
@@ -938,10 +982,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 ))}
                 <button
                   onClick={() => setShowCreateColumn(true)}
-                  className="add-column-ghost w-64 shrink-0 h-fit p-4 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-wider"
+                  className="add-column-ghost w-64 shrink-0 h-fit p-3 flex items-center justify-center gap-2 text-[13px]"
+                  style={{ borderRadius: 'var(--radius-lg)' }}
                 >
-                  <Plus className="w-4 h-4 stroke-[3px]" />
-                  Add Column
+                  <Plus className="w-4 h-4" />
+                  Add column
                 </button>
               </div>
             )}

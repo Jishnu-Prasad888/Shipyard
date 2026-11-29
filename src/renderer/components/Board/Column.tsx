@@ -393,10 +393,7 @@ export const Column: React.FC<ColumnProps> = ({
         onContextMenu={openContextMenu}
       >
         {/* Column header */}
-        <div
-          className="flex items-center justify-between pb-3 border-b-2 shrink-0"
-          style={{ borderColor: 'var(--color-border-strong)' }}
-        >
+        <div className="flex items-center justify-between px-1.5 pt-1 pb-1 shrink-0">
           {isEditing ? (
             <input
               type="text"
@@ -413,41 +410,40 @@ export const Column: React.FC<ColumnProps> = ({
             />
           ) : (
             <div className="flex items-center gap-2 flex-1 min-w-0">
-              <div
-                className="w-3 h-3 border-2 shrink-0"
-                style={{ backgroundColor: columnColor, borderColor: 'var(--color-border-strong)' }}
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: columnColor }}
               />
               <h3
-                className="font-black text-xs uppercase tracking-wider truncate"
+                className="font-semibold text-[13px] truncate"
                 style={{ color: 'var(--color-text)' }}
+                onDoubleClick={() => {
+                  setEditedName(column.name)
+                  setIsEditing(true)
+                }}
+                title={`${column.name} (double-click to rename)`}
               >
                 {column.name}
               </h3>
-              <span
-                className="text-[10px] font-black px-1.5 py-0.5 shrink-0 border-2 ml-auto"
-                style={{
-                  borderColor: columnColor,
-                  color: columnColor,
-                  background: columnColor + '15'
-                }}
-              >
+              <span className="text-xs shrink-0" style={{ color: 'var(--color-muted)' }}>
                 {taskCount}
               </span>
             </div>
           )}
 
           {/* Eye (hide) button */}
-          <div className="relative ml-1">
+          <div
+            className={`relative ml-1 ${hideStatuses.length > 0 || showHidePanel ? '' : 'opacity-0 group-hover/column:opacity-100 focus-within:opacity-100'}`}
+          >
             <button
               onClick={(e) => {
                 e.stopPropagation()
                 setShowHidePanel((v) => !v)
               }}
-              className="p-1 transition-all"
+              className="aero-icon-button p-1"
               title="Hide tasks by status"
               style={{
-                color: hideStatuses.length > 0 ? 'var(--color-warning)' : 'var(--color-muted)',
-                opacity: hideStatuses.length > 0 ? 1 : 0.5
+                color: hideStatuses.length > 0 ? 'var(--color-warning)' : undefined
               }}
             >
               {hideStatuses.length > 0 ? (
@@ -459,24 +455,15 @@ export const Column: React.FC<ColumnProps> = ({
 
             {showHidePanel && (
               <div
-                className="aero-window absolute right-0 top-full mt-1 z-50 min-w-[200px] animate-brutal-in"
-                style={{
-                  background: 'var(--color-surface)',
-                  border: '1px solid var(--color-border-strong)',
-                  boxShadow: 'var(--shadow-window)'
-                }}
+                className="context-menu absolute right-0 top-full mt-1 z-50 min-w-[210px] animate-brutal-in"
                 onClick={(e) => e.stopPropagation()}
                 ref={hidePanelRef}
               >
                 <div
-                  className="aero-titlebar px-3 py-2 text-[10px] font-semibold border-b"
-                  style={{
-                    color: 'var(--color-on-primary)',
-                    background: 'var(--color-primary)',
-                    borderColor: 'var(--color-border-strong)'
-                  }}
+                  className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium"
+                  style={{ color: 'var(--color-muted)' }}
                 >
-                  Hide Tasks by Status
+                  Hide tasks with status
                 </div>
                 {boardStatuses.map((s: any) => {
                   const isHidden = hideStatuses.includes(s.name)
@@ -484,21 +471,22 @@ export const Column: React.FC<ColumnProps> = ({
                     <button
                       key={s.id}
                       onClick={() => toggleHideStatus(s.name)}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold hover:bg-primary-soft transition border-b"
-                      style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
+                      className="context-menu-item justify-between"
                     >
                       <div className="flex items-center gap-2">
-                        <div
-                          className="w-2.5 h-2.5 border"
-                          style={{ backgroundColor: s.color, borderColor: s.color }}
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: s.color }}
                         />
                         <span>{s.name}</span>
                       </div>
                       <div
-                        className="w-4 h-4 border-2 flex items-center justify-center text-[9px] font-black"
+                        className="w-4 h-4 border flex items-center justify-center text-[10px] rounded"
                         style={{
-                          borderColor: isHidden ? 'var(--color-warning)' : 'var(--color-border)',
-                          background: isHidden ? 'var(--color-warning)' : 'transparent',
+                          borderColor: isHidden
+                            ? 'var(--color-primary)'
+                            : 'var(--color-border-strong)',
+                          background: isHidden ? 'var(--color-primary)' : 'transparent',
                           color: isHidden ? 'var(--color-on-primary)' : 'transparent'
                         }}
                       >
@@ -510,10 +498,10 @@ export const Column: React.FC<ColumnProps> = ({
                 {hideStatuses.length > 0 && (
                   <button
                     onClick={() => setHideStatuses([])}
-                    className="w-full text-xs font-black px-3 py-2 text-center"
+                    className="context-menu-item justify-center"
                     style={{ color: 'var(--color-primary)' }}
                   >
-                    Show All
+                    Show all
                   </button>
                 )}
               </div>
@@ -522,8 +510,7 @@ export const Column: React.FC<ColumnProps> = ({
 
           <button
             onClick={openMenuFromButton}
-            className="p-1 transition-opacity opacity-60 hover:opacity-100"
-            style={{ color: 'var(--color-muted)' }}
+            className="aero-icon-button p-1 opacity-0 group-hover/column:opacity-100 focus:opacity-100"
             title="Column actions"
             aria-label="Column actions"
           >
@@ -534,7 +521,7 @@ export const Column: React.FC<ColumnProps> = ({
           <div
             {...attributes}
             {...listeners}
-            className="cursor-grab active:cursor-grabbing opacity-40 hover:opacity-100 transition-opacity shrink-0 p-1"
+            className="cursor-grab active:cursor-grabbing opacity-0 group-hover/column:opacity-60 hover:opacity-100 transition-opacity shrink-0 p-1"
             style={{ color: 'var(--color-muted)' }}
             title="Drag to reorder"
           >
@@ -545,11 +532,10 @@ export const Column: React.FC<ColumnProps> = ({
         {/* Hidden task notice */}
         {hiddenCount > 0 && (
           <div
-            className="text-[10px] font-black px-2 py-1 flex items-center gap-1 border-b-2"
+            className="text-[11px] font-medium px-2 py-1 mx-1 flex items-center gap-1 rounded"
             style={{
               color: 'var(--color-warning)',
-              background: 'rgba(217,123,102,0.08)',
-              borderColor: 'var(--color-warning)'
+              background: 'color-mix(in oklab, var(--color-warning) 10%, transparent)'
             }}
           >
             <EyeOff className="w-3 h-3" />
@@ -584,14 +570,14 @@ export const Column: React.FC<ColumnProps> = ({
           ))}
           {visibleTasks.length === 0 && (
             <div
-              className="text-xs font-bold text-center border-2 border-dashed rounded-lg py-4"
+              className="text-xs text-center border border-dashed py-5"
               style={{
-                borderColor: 'var(--color-border)',
-                color: 'var(--color-muted)',
-                background: 'var(--color-background)'
+                borderColor: 'var(--color-border-strong)',
+                borderRadius: 'var(--radius-md)',
+                color: 'var(--color-muted)'
               }}
             >
-              No tasks yet
+              No tasks here yet
             </div>
           )}
         </div>
@@ -600,9 +586,9 @@ export const Column: React.FC<ColumnProps> = ({
         <div className="shrink-0">
           <button
             onClick={() => setShowCreateTask(true)}
-            className="add-task-button flex items-center justify-center gap-2 w-full px-3 py-2 text-xs font-bold"
+            className="add-task-button flex items-center gap-2 w-full px-2 py-1.5 text-[13px]"
           >
-            <Plus className="w-4 h-4 stroke-[3px]" />
+            <Plus className="w-4 h-4" />
             Add task
           </button>
         </div>
@@ -630,18 +616,8 @@ export const Column: React.FC<ColumnProps> = ({
           }}
           onClick={(e) => e.stopPropagation()}
         >
-          <div
-            className="px-4 py-2 text-xs font-black uppercase tracking-widest text-[var(--color-on-primary)] border-b-2"
-            style={{
-              background: 'var(--color-primary)',
-              borderColor: 'var(--color-border-strong)'
-            }}
-          >
-            {column.name}
-          </div>
           <button
-            className="context-menu-item border-b-2"
-            style={{ borderColor: 'var(--color-border)' }}
+            className="context-menu-item"
             onClick={() => {
               setShowCreateTask(true)
               setContextMenu(null)
@@ -651,8 +627,7 @@ export const Column: React.FC<ColumnProps> = ({
             Add task
           </button>
           <button
-            className="context-menu-item border-b-2"
-            style={{ borderColor: 'var(--color-border)' }}
+            className="context-menu-item"
             onClick={() => {
               setEditedName(column.name)
               setIsEditing(true)
@@ -662,11 +637,7 @@ export const Column: React.FC<ColumnProps> = ({
             <Edit2 className="w-4 h-4" />
             Rename column
           </button>
-          <button
-            className="context-menu-item border-b-2"
-            style={{ borderColor: 'var(--color-border)' }}
-            onClick={handleExportColumn}
-          >
+          <button className="context-menu-item" onClick={handleExportColumn}>
             <Download className="w-4 h-4" />
             Export column
           </button>

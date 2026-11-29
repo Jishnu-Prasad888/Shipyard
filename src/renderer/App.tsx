@@ -1,8 +1,17 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react'
+import {
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import { useDispatch, useSelector } from 'react-redux'
+import { CalendarDays, Folder, FolderKanban, Home, KanbanSquare } from 'lucide-react'
 import { KeyboardShortcutAction, Settings } from '@shared/types'
 import { Sidebar } from './components/Layout/Sidebar'
-import { Header } from './components/Layout/Header'
+import { TopBar, type Crumb } from './components/Layout/TopBar'
 import { ProjectView } from './components/Projects/ProjectView'
 import { KanbanBoard } from './components/Board/KanbanBoard'
 import { HomeScreen } from './components/Home/HomeScreen'
@@ -13,6 +22,7 @@ import { loadSplitLayout, saveSplitLayout, clampSplitRatio } from './lib/splitLa
 import { RootState } from './store'
 import { setSettings } from './store/settingsSlice'
 import { setGitHubToken } from './lib/github'
+import { ink } from './lib/ink'
 import {
   boundShortcuts,
   effectiveKeyboardShortcuts,
@@ -24,14 +34,50 @@ import {
 import { takeScreenshot } from './lib/screenshot'
 import { QuickCreateResult } from './components/QuickCreate/QuickCreateModal'
 import { OverlayHost } from './components/Layout/OverlayHost'
-import { openQuickCreate, openSettings } from './lib/overlays'
+import {
+  openCommandPalette,
+  openQuickCreate,
+  openSettings,
+  openShortcutsHelp
+} from './lib/overlays'
+import {
+  FOCUS_FILTER_EVENT,
+  NAVIGATE_EVENT,
+  RUN_ACTION_EVENT,
+  moveHistory,
+  pushHistory,
+  type History,
+  type View
+} from './lib/navigation'
+import { recordRecentView } from './lib/recent'
+
+interface NavIndex {
+  workspaces: Map<
+    string,
+    { id: string; name: string; color?: string; parentWorkspaceId?: string | null }
+  >
+  projects: Map<string, { id: string; name: string; color?: string; workspaceId?: string | null }>
+  boards: Map<string, { id: string; name: string; color?: string; projectId: string }>
+}
+
+const SIDEBAR_HIDDEN_KEY = 'shipyard:sidebar-hidden'
 
 function App(): ReactElement {
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
-  const [selectedBoardId, setSelectedBoardId] = useState<string | null>(null)
-  const [showCalendar, setShowCalendar] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [history, setHistory] = useState<History>({ entries: [{ kind: 'home' }], index: 0 })
+  const view = history.entries[history.index]
   const [dataVersion, setDataVersion] = useState(0)
+  const [nav, setNav] = useState<NavIndex>({
+    workspaces: new Map(),
+    projects: new Map(),
+    boards: new Map()
+  })
+  const [sidebarHidden, setSidebarHidden] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_HIDDEN_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
   // Split view: the second pane's content (null = closed) and its share of the width.
   const [split, setSplit] = useState<PaneTarget | null>(() => loadSplitLayout().target)
   const [splitRatio, setSplitRatio] = useState(() => loadSplitLayout().ratio)
@@ -40,7 +86,85 @@ function App(): ReactElement {
   const dispatch = useDispatch()
   const settings = useSelector((state: RootState) => state.settings)
 
+  const selectedProjectId =
+    view.kind === 'project'
+      ? view.projectId
+      : view.kind === 'board'
+        ? view.projectId || nav.boards.get(view.boardId)?.projectId || null
+        : null
+  const selectedBoardId = view.kind === 'board' ? view.boardId : null
+  const showCalendar = view.kind === 'calendar'
+  const isHome = view.kind === 'home'
+  const homeWorkspace = view.kind === 'home' ? view.workspace || null : null
+
   const handleDataChange = (): void => setDataVersion((version) => version + 1)
+
+  /** Go somewhere new (adds a history entry). */
+  const go = useCallback((next: View): void => {
+    setHistory((current) => pushHistory(current, next))
+    setPendingOpenTaskId(next.kind === 'board' ? next.taskId || null : null)
+  }, [])
+
+  const step = useCallback((direction: -1 | 1): void => {
+    setHistory((current) => moveHistory(current, direction))
+    setPendingOpenTaskId(null)
+  }, [])
+
+  useEffect(() => {
+    recordRecentView(view)
+  }, [view])
+
+  // Names for breadcrumbs, kept fresh as things are renamed or moved.
+  const loadNav = useCallback(async () => {
+    try {
+      const [workspaces, projects, boards] = await Promise.all([
+        window.electron.db.findAll('workspaces'),
+        window.electron.db.findAll('projects'),
+        window.electron.db.findAll('boards')
+      ])
+      setNav({
+        workspaces: new Map((workspaces || []).map((row: any) => [row.id, row])),
+        projects: new Map((projects || []).map((row: any) => [row.id, row])),
+        boards: new Map((boards || []).map((row: any) => [row.id, row]))
+      })
+    } catch {
+      // Breadcrumbs fall back to generic labels.
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadNav()
+  }, [loadNav, dataVersion])
+
+  useEffect(() => {
+    const reload = (): void => void loadNav()
+    window.addEventListener('reload-projects', reload)
+    window.addEventListener(DATA_WRITTEN_EVENT, reload)
+    return () => {
+      window.removeEventListener('reload-projects', reload)
+      window.removeEventListener(DATA_WRITTEN_EVENT, reload)
+    }
+  }, [loadNav])
+
+  // If what we're looking at is deleted, fall back to the overview.
+  useEffect(() => {
+    if (!nav.projects.size && !nav.boards.size) return
+    if (view.kind === 'project' && !nav.projects.has(view.projectId)) go({ kind: 'home' })
+    if (view.kind === 'board' && !nav.boards.has(view.boardId)) {
+      const projectId = view.projectId
+      go(
+        projectId && nav.projects.has(projectId) ? { kind: 'project', projectId } : { kind: 'home' }
+      )
+    }
+  }, [nav, view, go])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_HIDDEN_KEY, sidebarHidden ? '1' : '0')
+    } catch {
+      // Not remembered without storage.
+    }
+  }, [sidebarHidden])
 
   // Dropping a file anywhere outside a drop target would make the window
   // navigate to it and replace the app. Drop targets (the notes editor)
@@ -59,22 +183,43 @@ function App(): ReactElement {
     }
   }, [])
 
+  // Navigation requests from anywhere (palette, dashboard, links in notes).
   useEffect(() => {
+    const handleNavigate = (event: Event): void => {
+      const detail = (event as CustomEvent<View>).detail
+      if (detail) go(detail)
+    }
     const handleNavigateToTask = (event: Event): void => {
       const detail = (
         event as CustomEvent<{ projectId?: string; boardId?: string; taskId?: string }>
       ).detail
       if (!detail?.boardId || !detail.taskId) return
-      setSelectedProjectId(detail.projectId || null)
-      setSelectedBoardId(detail.boardId)
-      setShowCalendar(false)
-      setSearchQuery('')
-      setPendingOpenTaskId(detail.taskId)
+      go({
+        kind: 'board',
+        boardId: detail.boardId,
+        projectId: detail.projectId || null,
+        taskId: detail.taskId
+      })
     }
-
+    // Mouse back / forward buttons.
+    const handleMouse = (event: MouseEvent): void => {
+      if (event.button === 3) {
+        event.preventDefault()
+        step(-1)
+      } else if (event.button === 4) {
+        event.preventDefault()
+        step(1)
+      }
+    }
+    window.addEventListener(NAVIGATE_EVENT, handleNavigate)
     window.addEventListener('navigate-to-task', handleNavigateToTask)
-    return () => window.removeEventListener('navigate-to-task', handleNavigateToTask)
-  }, [])
+    window.addEventListener('mouseup', handleMouse)
+    return () => {
+      window.removeEventListener(NAVIGATE_EVENT, handleNavigate)
+      window.removeEventListener('navigate-to-task', handleNavigateToTask)
+      window.removeEventListener('mouseup', handleMouse)
+    }
+  }, [go, step])
 
   useEffect(() => {
     const defaults: Settings = {
@@ -215,22 +360,10 @@ function App(): ReactElement {
     handle.addEventListener('pointercancel', stop)
   }
 
-  const handleSelectProject = (projectId: string): void => {
-    setSelectedProjectId(projectId)
-    setSelectedBoardId(null)
-    setPendingOpenTaskId(null)
-  }
+  const handleSelectProject = (projectId: string): void => go({ kind: 'project', projectId })
 
-  const handleSelectBoard = (boardId: string): void => {
-    setSelectedBoardId(boardId)
-    setPendingOpenTaskId(null)
-  }
-
-  const handleSearchSelectBoard = (boardId: string, projectId: string): void => {
-    setSelectedProjectId(projectId)
-    setSelectedBoardId(boardId)
-    setPendingOpenTaskId(null)
-  }
+  const handleSelectBoard = (boardId: string, projectId?: string | null): void =>
+    go({ kind: 'board', boardId, projectId: projectId ?? selectedProjectId })
 
   /** Opens a board from anywhere; resolves to false if it doesn't exist. */
   const handleHomeSelectBoard = async (boardId: string): Promise<boolean> => {
@@ -240,26 +373,25 @@ function App(): ReactElement {
     }>
     const board = allBoards.find((candidate) => candidate.id === boardId)
     if (!board) return false
-    setSelectedProjectId(board.projectId)
-    setSelectedBoardId(boardId)
-    setPendingOpenTaskId(null)
+    go({ kind: 'board', boardId, projectId: board.projectId })
     return true
   }
 
+  const handleGoHome = (): void => go({ kind: 'home' })
+  const handleOpenCalendar = (): void => go({ kind: 'calendar' })
+
   // What the main pane shows, when it is something the split pane can show too.
-  const mainTarget: PaneTarget | null = showCalendar
-    ? null
-    : selectedBoardId
-      ? { kind: 'board', boardId: selectedBoardId }
-      : selectedProjectId
-        ? { kind: 'project', projectId: selectedProjectId }
+  const mainTarget: PaneTarget | null =
+    view.kind === 'board'
+      ? { kind: 'board', boardId: view.boardId }
+      : view.kind === 'project'
+        ? { kind: 'project', projectId: view.projectId }
         : null
 
   const handleSwapPanes = async (): Promise<void> => {
     if (!split || !mainTarget) return
     const previousMain = mainTarget
     if (split.kind === 'board') {
-      // Switch both panes together, and only if the board still exists.
       let opened = false
       try {
         opened = await handleHomeSelectBoard(split.boardId)
@@ -272,45 +404,25 @@ function App(): ReactElement {
     setSplit(previousMain)
   }
 
-  const handleGoHome = (): void => {
-    setSelectedProjectId(null)
-    setSelectedBoardId(null)
-    setShowCalendar(false)
-    setPendingOpenTaskId(null)
-  }
-
-  const handleOpenCalendar = (): void => {
-    setShowCalendar(true)
-    setSelectedProjectId(null)
-    setSelectedBoardId(null)
-    setPendingOpenTaskId(null)
-  }
-
-  const isHome = !selectedProjectId && !selectedBoardId && !showCalendar
-
-  const handleToggleTheme = (): void => {
-    const currentMode = settings.colorMode || settings.theme || 'light'
-    const colorMode: 'light' | 'dark' = currentMode === 'light' ? 'dark' : 'light'
-    const updatedSettings: Settings = { ...settings, theme: colorMode, colorMode }
-    document.documentElement.classList.toggle('dark', colorMode === 'dark')
-    void window.electron.darkMode.toggle(colorMode === 'dark')
-    void window.electron.settings.save(updatedSettings)
-    dispatch(setSettings(updatedSettings))
-  }
-
   const handleQuickCreateResult = (result: QuickCreateResult): void => {
     handleDataChange()
-    setSelectedProjectId(result.projectId || null)
-    setSelectedBoardId(result.boardId || null)
-    setShowCalendar(false)
+    window.dispatchEvent(new CustomEvent('reload-projects'))
+    if (result.boardId) {
+      go({ kind: 'board', boardId: result.boardId, projectId: result.projectId || null })
+    } else if (result.projectId) {
+      go({ kind: 'project', projectId: result.projectId })
+    }
   }
 
-  useEffect(() => {
-    let sequence: string[] = []
-    let resetTimer: number | undefined
-    let pendingAction: KeyboardShortcutAction | undefined
+  // The latest values for the action runner, which is registered once.
+  const actionStateRef = useRef({ settings, go, step })
+  useLayoutEffect(() => {
+    actionStateRef.current = { settings, go, step }
+  }, [settings, go, step])
 
-    const runAction = (action: KeyboardShortcutAction): void => {
+  const runAction = useCallback(
+    (action: KeyboardShortcutAction): void => {
+      const { settings: current, go: goTo, step: stepTo } = actionStateRef.current
       switch (action) {
         case 'quickCreate':
           openQuickCreate(null)
@@ -334,13 +446,31 @@ function App(): ReactElement {
           openSettings()
           break
         case 'goHome':
-          handleGoHome()
+          goTo({ kind: 'home' })
           break
         case 'openCalendar':
-          handleOpenCalendar()
+          goTo({ kind: 'calendar' })
+          break
+        case 'goBack':
+          stepTo(-1)
+          break
+        case 'goForward':
+          stepTo(1)
           break
         case 'toggleSplit':
-          toggleSplit()
+          setSplit((value) => (value ? null : { kind: 'empty' }))
+          break
+        case 'toggleSidebar':
+          setSidebarHidden((hidden) => !hidden)
+          break
+        case 'commandPalette':
+          openCommandPalette()
+          break
+        case 'showShortcuts':
+          openShortcutsHelp()
+          break
+        case 'focusFilter':
+          window.dispatchEvent(new Event(FOCUS_FILTER_EVENT))
           break
         case 'screenshotArea':
           void takeScreenshot('area')
@@ -349,9 +479,9 @@ function App(): ReactElement {
           void takeScreenshot('full')
           break
         case 'toggleTheme': {
-          const currentMode = settings.colorMode || settings.theme || 'light'
+          const currentMode = current.colorMode || current.theme || 'light'
           const colorMode = currentMode === 'light' ? 'dark' : 'light'
-          const updatedSettings = { ...settings, theme: colorMode, colorMode } as Settings
+          const updatedSettings = { ...current, theme: colorMode, colorMode } as Settings
           document.documentElement.classList.toggle('dark', colorMode === 'dark')
           void window.electron.darkMode.toggle(colorMode === 'dark')
           void window.electron.settings.save(updatedSettings)
@@ -359,7 +489,23 @@ function App(): ReactElement {
           break
         }
       }
+    },
+    [dispatch]
+  )
+
+  useEffect(() => {
+    const handleRun = (event: Event): void => {
+      const action = (event as CustomEvent<KeyboardShortcutAction>).detail
+      if (action) runAction(action)
     }
+    window.addEventListener(RUN_ACTION_EVENT, handleRun)
+    return () => window.removeEventListener(RUN_ACTION_EVENT, handleRun)
+  }, [runAction])
+
+  useEffect(() => {
+    let sequence: string[] = []
+    let resetTimer: number | undefined
+    let pendingAction: KeyboardShortcutAction | undefined
 
     const resetSequenceSoon = (action?: KeyboardShortcutAction): void => {
       window.clearTimeout(resetTimer)
@@ -372,7 +518,7 @@ function App(): ReactElement {
     }
 
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.repeat) return
+      if (event.repeat || event.defaultPrevented) return
       const target = event.target as HTMLElement | null
       const shortcuts = effectiveKeyboardShortcuts(settings.keyboardShortcuts)
       const eventStroke = shortcutStrokeFromEvent(event)
@@ -392,6 +538,11 @@ function App(): ReactElement {
         }
         return
       }
+
+      // While a dialog is open, only global shortcuts with a modifier apply,
+      // so typing single letters there never jumps around the app.
+      const dialogOpen = !!document.querySelector('[aria-modal="true"], .aero-window')
+      if (dialogOpen && sequence.length === 0 && !/^(Ctrl|Alt|Meta)\+/.test(eventStroke)) return
 
       const matchingSequence = (
         stroke: string
@@ -435,22 +586,91 @@ function App(): ReactElement {
       window.removeEventListener('keydown', handleKeyDown)
       window.clearTimeout(resetTimer)
     }
-  }, [dispatch, settings])
+  }, [runAction, settings.keyboardShortcuts])
+
+  // ── Breadcrumbs ──
+  const workspaceCrumbs = (workspaceId?: string | null): Crumb[] => {
+    const chain: Crumb[] = []
+    const seen = new Set<string>()
+    let workspace = workspaceId ? nav.workspaces.get(workspaceId) : undefined
+    while (workspace && !seen.has(workspace.id)) {
+      seen.add(workspace.id)
+      const id = workspace.id
+      chain.unshift({
+        key: `workspace:${id}`,
+        label: workspace.name,
+        icon: (
+          <Folder
+            className="w-3.5 h-3.5 shrink-0"
+            style={{ color: ink(workspace.color, '#4f46e5') }}
+          />
+        ),
+        onClick: () => go({ kind: 'home', workspace: id })
+      })
+      workspace = workspace.parentWorkspaceId
+        ? nav.workspaces.get(workspace.parentWorkspaceId)
+        : undefined
+    }
+    return chain
+  }
+
+  const crumbs = useMemo((): Crumb[] => {
+    const overview: Crumb = {
+      key: 'home',
+      label: 'Overview',
+      icon: <Home className="w-3.5 h-3.5 shrink-0" />,
+      onClick: () => go({ kind: 'home' })
+    }
+    if (view.kind === 'calendar') {
+      return [
+        { key: 'calendar', label: 'Calendar', icon: <CalendarDays className="w-3.5 h-3.5" /> }
+      ]
+    }
+    if (view.kind === 'home') {
+      if (!view.workspace) return [overview]
+      if (view.workspace === 'unassigned') {
+        return [overview, { key: 'unassigned', label: 'Projects without a workspace' }]
+      }
+      return [overview, ...workspaceCrumbs(view.workspace)]
+    }
+    const project = selectedProjectId ? nav.projects.get(selectedProjectId) : undefined
+    const result: Crumb[] = [...workspaceCrumbs(project?.workspaceId)]
+    if (!result.length) result.push(overview)
+    if (project) {
+      const id = project.id
+      result.push({
+        key: `project:${id}`,
+        label: project.name,
+        icon: (
+          <FolderKanban
+            className="w-3.5 h-3.5 shrink-0"
+            style={{ color: ink(project.color, '#4f46e5') }}
+          />
+        ),
+        onClick: () => go({ kind: 'project', projectId: id })
+      })
+    }
+    if (view.kind === 'board') {
+      const board = nav.boards.get(view.boardId)
+      result.push({
+        key: `board:${view.boardId}`,
+        label: board?.name || 'Board',
+        icon: (
+          <KanbanSquare
+            className="w-3.5 h-3.5 shrink-0"
+            style={{ color: ink(board?.color || project?.color, '#4f46e5') }}
+          />
+        )
+      })
+    }
+    return result
+    // workspaceCrumbs only reads nav and go.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, nav, selectedProjectId, go])
 
   return (
-    <div className="win7-theme aero-shell h-screen flex flex-col overflow-hidden">
-      <Header
-        onOpenSettings={openSettings}
-        onToggleTheme={handleToggleTheme}
-        isDarkMode={(settings.colorMode || settings.theme) === 'dark'}
-        onSearch={setSearchQuery}
-        onSelectProject={handleSelectProject}
-        onSelectBoard={handleSearchSelectBoard}
-        onToggleSplit={toggleSplit}
-        isSplit={!!split}
-      />
-
-      <div className="flex-1 flex overflow-hidden">
+    <div className="win7-theme aero-shell h-screen flex overflow-hidden">
+      {!sidebarHidden && (
         <Sidebar
           onSelectProject={handleSelectProject}
           selectedProjectId={selectedProjectId}
@@ -458,45 +678,67 @@ function App(): ReactElement {
           selectedBoardId={selectedBoardId}
           onGoHome={handleGoHome}
           isHome={isHome}
-          searchQuery={searchQuery}
           onOpenCalendar={handleOpenCalendar}
           isCalendar={showCalendar}
+          onSelectWorkspace={(workspaceId) => go({ kind: 'home', workspace: workspaceId })}
+          selectedWorkspaceId={homeWorkspace}
+          onCollapse={() => setSidebarHidden(true)}
           onDataChange={handleDataChange}
+        />
+      )}
+
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        <TopBar
+          crumbs={crumbs}
+          canGoBack={history.index > 0}
+          canGoForward={history.index < history.entries.length - 1}
+          onBack={() => step(-1)}
+          onForward={() => step(1)}
+          sidebarHidden={sidebarHidden}
+          onShowSidebar={() => setSidebarHidden(false)}
+          isSplit={!!split}
+          onToggleSplit={toggleSplit}
         />
 
         <div ref={splitContainerRef} className="flex-1 flex min-w-0 overflow-hidden">
           <main
-            className="flex-1 min-w-0 overflow-auto"
+            className="@container flex-1 min-w-0 overflow-auto"
             style={{ background: 'var(--color-background)' }}
           >
-            {showCalendar ? (
+            {view.kind === 'calendar' ? (
               <CalendarView dataVersion={dataVersion} />
-            ) : selectedBoardId ? (
-              <div className="p-6 h-full">
+            ) : view.kind === 'board' ? (
+              <div className="px-6 pt-5 pb-4 h-full">
                 <KanbanBoard
-                  boardId={selectedBoardId}
+                  key={view.boardId}
+                  boardId={view.boardId}
                   dataVersion={dataVersion}
-                  searchQuery={searchQuery}
-                  onGoBack={() => setSelectedBoardId(null)}
+                  onGoBack={() =>
+                    selectedProjectId
+                      ? go({ kind: 'project', projectId: selectedProjectId })
+                      : go({ kind: 'home' })
+                  }
                   openTaskId={pendingOpenTaskId}
                   onTaskOpenComplete={() => setPendingOpenTaskId(null)}
                 />
               </div>
-            ) : selectedProjectId ? (
-              <div className="p-6">
-                <ProjectView
-                  projectId={selectedProjectId}
-                  dataVersion={dataVersion}
-                  onSelectBoard={handleSelectBoard}
-                  searchQuery={searchQuery}
-                />
-              </div>
+            ) : view.kind === 'project' ? (
+              <ProjectView
+                key={view.projectId}
+                projectId={view.projectId}
+                dataVersion={dataVersion}
+                onSelectBoard={(boardId) => handleSelectBoard(boardId, view.projectId)}
+              />
             ) : (
               <HomeScreen
                 onSelectProject={handleSelectProject}
                 onSelectBoard={handleHomeSelectBoard}
                 dataVersion={dataVersion}
                 onDataChange={handleDataChange}
+                workspaceFilter={view.workspace || 'all'}
+                onWorkspaceFilterChange={(workspace) =>
+                  go({ kind: 'home', workspace: workspace === 'all' ? undefined : workspace })
+                }
               />
             )}
           </main>
@@ -509,8 +751,8 @@ function App(): ReactElement {
                 title="Drag to resize. Double-click to reset."
                 onPointerDown={startSplitResize}
                 onDoubleClick={() => setSplitRatio(0.5)}
-                className="w-1.5 shrink-0 cursor-col-resize hover:opacity-100 opacity-70"
-                style={{ background: 'var(--color-border-strong)', touchAction: 'none' }}
+                className="split-divider relative w-px shrink-0 cursor-col-resize z-10"
+                style={{ touchAction: 'none' }}
               />
               <aside
                 className="shrink-0 min-w-0 overflow-hidden"
@@ -522,7 +764,7 @@ function App(): ReactElement {
                   onClose={() => setSplit(null)}
                   onSwap={mainTarget ? () => void handleSwapPanes() : undefined}
                   dataVersion={dataVersion}
-                  searchQuery={searchQuery}
+                  searchQuery=""
                 />
               </aside>
             </>

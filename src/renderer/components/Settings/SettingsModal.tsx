@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
+import { useEscapeToClose } from '../../hooks/useEscapeToClose'
 import {
   X,
   Moon,
@@ -42,11 +43,12 @@ import {
 
 interface SettingsModalProps {
   onClose: () => void
+  initialTab?: SettingsTab
 }
 
 type SyncOp = 'idle' | 'saving' | 'testing' | 'pushing' | 'pulling'
 
-type SettingsTab = 'folder' | 'appearance' | 'general' | 'sync' | 'github'
+export type SettingsTab = 'folder' | 'appearance' | 'general' | 'sync' | 'github'
 
 const SETTINGS_TABS: Array<{
   id: SettingsTab
@@ -251,7 +253,7 @@ const forgetSystemFonts = (): void => {
   detectedFonts = null
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, initialTab }) => {
   const dispatch = useDispatch()
   const settings = useSelector((state: RootState) => state.settings)
 
@@ -288,6 +290,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
   const [saved, setSaved] = useState(false)
   const [showExportModal, setShowExportModal] = useState(false)
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false)
+  // Nested dialogs handle their own keys (the shortcut editor records Escape).
+  useEscapeToClose(onClose, !showExportModal && !showKeyboardShortcuts)
   const [keyboardShortcuts, setKeyboardShortcuts] = useState(() =>
     effectiveKeyboardShortcuts(settings.keyboardShortcuts)
   )
@@ -299,7 +303,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
   const [fontsDetected, setFontsDetected] = useState(false)
   const fontListRef = useRef<HTMLDivElement>(null)
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>('folder')
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'folder')
   const [minimizeToTray, setMinimizeToTray] = useState(settings.minimizeToTray ?? true)
 
   useEffect(() => {
@@ -672,7 +676,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                       style={{
                         borderColor: 'var(--color-primary)',
                         color: 'var(--color-primary)',
-                        background: 'var(--color-primary)10',
+                        background: 'color-mix(in oklab, var(--color-primary) 6%, transparent)',
                         boxShadow: 'var(--shadow-control)'
                       }}
                       onMouseOver={(e) => {
@@ -740,7 +744,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                     ))}
                     {(
                       [
-                        ['brutalist', 'Brutalist'],
+                        ['brutalist', 'Modern'],
                         ['clay', 'Clay']
                       ] as const
                     ).map(([value, label]) => (
@@ -1107,7 +1111,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                                 style={{
                                   borderColor: 'var(--color-cyan)',
                                   color: 'var(--color-cyan)',
-                                  background: 'var(--color-cyan)10',
+                                  background:
+                                    'color-mix(in oklab, var(--color-cyan) 6%, transparent)',
                                   boxShadow: 'var(--shadow-control)'
                                 }}
                                 onMouseOver={(e) => {
@@ -1133,7 +1138,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                                 style={{
                                   borderColor: 'var(--color-primary)',
                                   color: 'var(--color-primary)',
-                                  background: 'var(--color-primary)10',
+                                  background:
+                                    'color-mix(in oklab, var(--color-primary) 6%, transparent)',
                                   boxShadow: 'var(--shadow-control)'
                                 }}
                                 onMouseOver={(e) => {
@@ -1159,7 +1165,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                                 style={{
                                   borderColor: 'var(--color-violet)',
                                   color: 'var(--color-violet)',
-                                  background: 'var(--color-violet)10',
+                                  background:
+                                    'color-mix(in oklab, var(--color-violet) 6%, transparent)',
                                   boxShadow: 'var(--shadow-control)'
                                 }}
                                 onMouseOver={(e) => {
@@ -1252,7 +1259,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                             color:
                               serverHealth.status === 'ok' ? 'var(--color-primary)' : '#dc2626',
                             background:
-                              serverHealth.status === 'ok' ? 'var(--color-primary)10' : '#dc262610'
+                              serverHealth.status === 'ok'
+                                ? 'color-mix(in oklab, var(--color-primary) 6%, transparent)'
+                                : '#dc262610'
                           }}
                         >
                           {serverHealth.status || 'unknown'}
@@ -1320,7 +1329,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                         style={{
                           borderColor: 'var(--color-cyan)',
                           color: 'var(--color-cyan)',
-                          background: 'var(--color-cyan)10',
+                          background: 'color-mix(in oklab, var(--color-cyan) 6%, transparent)',
                           boxShadow: 'var(--shadow-control)'
                         }}
                         onMouseOver={(e) => {
@@ -1345,7 +1354,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                         style={{
                           borderColor: 'var(--color-primary)',
                           color: 'var(--color-primary)',
-                          background: 'var(--color-primary)10',
+                          background: 'color-mix(in oklab, var(--color-primary) 6%, transparent)',
                           boxShadow: 'var(--shadow-control)'
                         }}
                         onMouseOver={(e) => {

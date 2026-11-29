@@ -117,6 +117,12 @@ export type KeyboardShortcutAction =
   | 'toggleSplit'
   | 'screenshotArea'
   | 'screenshotFull'
+  | 'commandPalette'
+  | 'showShortcuts'
+  | 'toggleSidebar'
+  | 'goBack'
+  | 'goForward'
+  | 'focusFilter'
 
 export interface KeyboardShortcut {
   action: KeyboardShortcutAction
