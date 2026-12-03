@@ -364,7 +364,7 @@ function ProjectSettings({ project, close }: { project: Project; close: () => vo
             <button
               key={c}
               className={`swatch${color === c ? ' on' : ''}`}
-              style={{ background: PRESET_COLORS[c] }}
+              style={{ background: `var(--c${c})` }}
               onClick={() => setColor(c)}
               aria-label={`Colour ${c}`}
             />

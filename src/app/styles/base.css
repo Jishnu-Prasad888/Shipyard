@@ -1,35 +1,45 @@
 /*
  * Shipyard design tokens.
- * Paper and ink for the working surface, a deep hull blue for actions and
+ * Cool paper and ink for the working surface, harbor teal for actions and
  * buoy yellow reserved for selection and "today" — the one loud colour.
  */
 
 :root {
-  --paper: #f5f6f3;
+  /* Surfaces: cool blue-greys, so white cards lift off the canvas. */
+  --paper: #f3f5f9;
   --surface: #ffffff;
-  --surface-2: #eef0ec;
-  --sunken: #e8eae6;
-  --ink: #16202b;
-  --ink-2: #4a5462;
-  --ink-3: #87909c;
-  --line: #dfe2dd;
-  --line-strong: #c9cdc6;
-  --hull: #1d3a5c;
-  --hull-ink: #ffffff;
-  --hull-soft: #e3eaf3;
-  --buoy: #f2b705;
-  --buoy-soft: #fdf1c7;
-  --danger: #c4302b;
-  --danger-soft: #fbe4e2;
-  --ok: #2b7a4b;
-  --grid-dot: #cfd3cc;
+  --surface-2: #edf0f5;
+  --sunken: #e4e8ef;
+  --ink: #131a2a;
+  --ink-2: #485167;
+  --ink-3: #8790a4;
+  --line: #e0e4ec;
+  --line-strong: #c9d0dc;
+  --grid-dot: #c8d0dd;
 
+  /* Harbor teal for actions; buoy yellow only for selection and today. */
+  --hull: #0b6e79;
+  --hull-ink: #ffffff;
+  --hull-soft: #dcf0f1;
+  --buoy: #f5b700;
+  --buoy-soft: #fff1c2;
+  --danger: #d0393b;
+  --danger-soft: #fde5e4;
+  --ok: #1d8a57;
+
+  /* The rail is the one dark band in the light theme. */
+  --rail-bg: #0d2a33;
+  --rail-ink: #8fb2b8;
+  --rail-ink-hover: #e6f3f4;
+  --rail-on: rgb(255 255 255 / 0.1);
+
+  /* Canvas and project colours 1–6, tuned to sit together. */
   --c1: #e5484d;
-  --c2: #f76b15;
-  --c3: #e2b300;
-  --c4: #30a46c;
-  --c5: #0090ff;
-  --c6: #8e4ec6;
+  --c2: #f2762e;
+  --c3: #e3ad00;
+  --c4: #2f9e6b;
+  --c5: #2e7bd6;
+  --c6: #8358d4;
 
   --font:
     'Instrument Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -46,8 +56,8 @@
   --r: 8px;
   --r-lg: 12px;
 
-  --shadow-pop: 0 1px 2px rgb(22 32 43 / 0.06), 0 8px 28px rgb(22 32 43 / 0.14);
-  --shadow-node: 0 1px 2px rgb(22 32 43 / 0.06);
+  --shadow-pop: 0 1px 2px rgb(19 26 42 / 0.06), 0 8px 28px rgb(19 26 42 / 0.13);
+  --shadow-node: 0 1px 2px rgb(19 26 42 / 0.07);
 
   --rail: 52px;
   --sidebar: 264px;
@@ -57,26 +67,36 @@
 }
 
 :root[data-theme='dark'] {
-  --paper: #11151b;
-  --surface: #191e26;
-  --surface-2: #1f252e;
-  --sunken: #0d1015;
-  --ink: #e6e9ee;
-  --ink-2: #a8b0bb;
-  --ink-3: #6b7583;
-  --line: #29303a;
-  --line-strong: #39414d;
-  --hull: #9cbde6;
-  --hull-ink: #0e1a2a;
-  --hull-soft: #1d2b3d;
-  --buoy: #f2b705;
-  --buoy-soft: #3a3214;
-  --danger: #ff6b63;
-  --danger-soft: #3b1d1c;
-  --ok: #5cc48a;
-  --grid-dot: #2a313b;
-  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 30px rgb(0 0 0 / 0.45);
-  --shadow-node: 0 1px 2px rgb(0 0 0 / 0.3);
+  --paper: #0e1318;
+  --surface: #151c24;
+  --surface-2: #1b242e;
+  --sunken: #0a0e13;
+  --ink: #e5ecf2;
+  --ink-2: #a3b0bf;
+  --ink-3: #687789;
+  --line: #222d39;
+  --line-strong: #314050;
+  --grid-dot: #233040;
+  --hull: #4fc3cc;
+  --hull-ink: #04252a;
+  --hull-soft: #12323a;
+  --buoy: #ffc83d;
+  --buoy-soft: #3a3010;
+  --danger: #ff6b6b;
+  --danger-soft: #3a1b1d;
+  --ok: #4cc38a;
+  --rail-bg: #080d11;
+  --rail-ink: #6f8796;
+  --rail-ink-hover: #e5ecf2;
+  --rail-on: rgb(79 195 204 / 0.14);
+  --c1: #f06b70;
+  --c2: #f58d4f;
+  --c3: #f0c23a;
+  --c4: #46bb85;
+  --c5: #5b9bea;
+  --c6: #a07ee6;
+  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.35), 0 10px 30px rgb(0 0 0 / 0.5);
+  --shadow-node: 0 1px 2px rgb(0 0 0 / 0.35);
   color-scheme: dark;
 }
 

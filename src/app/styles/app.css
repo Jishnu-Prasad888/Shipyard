@@ -15,8 +15,7 @@
   align-items: center;
   gap: 4px;
   padding: 10px 0;
-  background: var(--surface);
-  border-right: 1px solid var(--line);
+  background: var(--rail-bg);
 }
 .rail-logo {
   display: grid;
@@ -24,7 +23,7 @@
   width: 36px;
   height: 36px;
   margin-bottom: 8px;
-  color: var(--hull);
+  color: var(--rail-ink-hover);
 }
 .rail-fill {
   flex: 1;
@@ -37,15 +36,29 @@
   border: 0;
   border-radius: var(--r);
   background: transparent;
-  color: var(--ink-3);
+  color: var(--rail-ink);
 }
 .rail-btn:hover {
-  color: var(--ink);
-  background: var(--surface-2);
+  color: var(--rail-ink-hover);
+  background: var(--rail-on);
 }
 .rail-btn.on {
-  color: var(--hull);
-  background: var(--hull-soft);
+  position: relative;
+  color: var(--rail-ink-hover);
+  background: var(--rail-on);
+}
+.rail-btn.on::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--buoy);
+}
+.rail .rail-btn:focus-visible {
+  outline-color: var(--buoy);
 }
 .rail-btn.sync-error {
   color: var(--danger);
@@ -1176,6 +1189,9 @@
 .lane-done {
   color: var(--ok);
 }
+.lane:has(.lane-done) {
+  background: color-mix(in srgb, var(--ok) 6%, var(--surface-2));
+}
 .lane-count {
   color: var(--ink-3);
   font-size: var(--text-sm);
@@ -2035,6 +2051,7 @@ button.doc-title:hover {
   height: 100%;
 }
 .project-head {
+  box-shadow: inset 0 3px 0 var(--proj);
   display: flex;
   align-items: center;
   gap: 20px;

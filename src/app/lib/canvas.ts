@@ -104,16 +104,25 @@ export function canvasId(): string {
 /** Preset colours from the JSON Canvas spec, by number. */
 export const PRESET_COLORS: Record<string, string> = {
   '1': '#e5484d',
-  '2': '#f76b15',
-  '3': '#f5c400',
-  '4': '#30a46c',
-  '5': '#0090ff',
-  '6': '#8e4ec6'
+  '2': '#f2762e',
+  '3': '#e3ad00',
+  '4': '#2f9e6b',
+  '5': '#2e7bd6',
+  '6': '#8358d4'
 }
 
+/** A CSS colour for a canvas colour; presets follow the light or dark theme. */
 export function resolveColor(color?: CanvasColor): string | undefined {
   if (!color) return undefined
-  return PRESET_COLORS[color] ?? color
+  return PRESET_COLORS[color] ? `var(--c${color})` : color
+}
+
+/** Like resolveColor, but a concrete value (for drawing on a <canvas>). */
+export function resolveColorValue(color?: CanvasColor): string | undefined {
+  if (!color) return undefined
+  if (!PRESET_COLORS[color]) return color
+  const v = getComputedStyle(document.documentElement).getPropertyValue(`--c${color}`).trim()
+  return v || PRESET_COLORS[color]
 }
 
 export function bounds(nodes: CanvasNode[]) {

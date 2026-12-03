@@ -13,7 +13,7 @@ import {
 } from 'd3-force'
 import { Search } from 'lucide-react'
 import { openPath } from '@/lib/actions'
-import { resolveColor } from '@/lib/canvas'
+import { resolveColorValue } from '@/lib/canvas'
 import type { GraphKind } from '@/lib/vaultIndex'
 import { useVault } from '@/store/vault'
 
@@ -50,7 +50,7 @@ export function GraphView({ projectPath }: { projectPath?: string }) {
 
   const graph = useMemo(() => {
     const projectColor = new Map(
-      index.projects.map((p) => [p.path, resolveColor(p.color) ?? cssVar('--hull')])
+      index.projects.map((p) => [p.path, resolveColorValue(p.color) ?? cssVar('--hull')])
     )
     let nodes = index.graph.nodes
     let edges = index.graph.edges
