@@ -90,7 +90,7 @@ impl Default for AppConfig {
 
 pub fn default_settings() -> Value {
     json!({
-        "theme": "system",
+        "theme": "pebbles",
         "minimizeToTray": false,
         "githubToken": "",
         "sync": { "mode": "off" }

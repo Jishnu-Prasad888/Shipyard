@@ -64,26 +64,40 @@ const theme = EditorView.theme({
 })
 
 const highlight = HighlightStyle.define([
-  { tag: t.heading1, fontSize: '1.6em', fontWeight: '650' },
-  { tag: t.heading2, fontSize: '1.3em', fontWeight: '650' },
-  { tag: t.heading3, fontSize: '1.12em', fontWeight: '650' },
-  { tag: [t.heading4, t.heading5, t.heading6], fontWeight: '650' },
+  { tag: t.heading1, fontSize: '1.6em', fontWeight: '650', color: 'var(--h1-color, inherit)' },
+  { tag: t.heading2, fontSize: '1.3em', fontWeight: '650', color: 'var(--h2-color, inherit)' },
+  { tag: t.heading3, fontSize: '1.12em', fontWeight: '650', color: 'var(--h3-color, inherit)' },
+  {
+    tag: [t.heading4, t.heading5, t.heading6],
+    fontWeight: '650',
+    color: 'var(--h4-color, inherit)'
+  },
   { tag: t.strong, fontWeight: '700' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.strikethrough, textDecoration: 'line-through', color: 'var(--ink-3)' },
-  { tag: [t.link, t.url], color: 'var(--hull)' },
+  { tag: [t.link, t.url], color: 'var(--link-color, var(--hull))' },
   { tag: [t.processingInstruction, t.meta, t.contentSeparator], color: 'var(--ink-3)' },
   { tag: t.monospace, fontFamily: 'var(--mono)', fontSize: '0.92em', color: 'var(--c2)' },
   { tag: t.quote, color: 'var(--ink-2)', fontStyle: 'italic' },
-  { tag: t.list, color: 'var(--ink-2)' },
-  { tag: [t.keyword, t.modifier, t.controlKeyword, t.operatorKeyword], color: 'var(--c6)' },
-  { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--c4)' },
-  { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--c2)' },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: 'var(--ink-3)', fontStyle: 'italic' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--c5)' },
-  { tag: [t.typeName, t.className, t.namespace], color: 'var(--c3)' },
-  { tag: [t.propertyName, t.attributeName], color: 'var(--hull)' },
-  { tag: [t.tagName], color: 'var(--c1)' },
+  { tag: t.list, color: 'var(--bullet-color, var(--ink-2))' },
+  {
+    tag: [t.keyword, t.modifier, t.controlKeyword, t.operatorKeyword],
+    color: 'var(--code-keyword, var(--c6))'
+  },
+  { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--code-string, var(--c4))' },
+  { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--code-value, var(--c2))' },
+  {
+    tag: [t.comment, t.lineComment, t.blockComment],
+    color: 'var(--code-comment, var(--ink-3))',
+    fontStyle: 'italic'
+  },
+  {
+    tag: [t.function(t.variableName), t.function(t.propertyName)],
+    color: 'var(--code-function, var(--c5))'
+  },
+  { tag: [t.typeName, t.className, t.namespace], color: 'var(--code-type, var(--c3))' },
+  { tag: [t.propertyName, t.attributeName], color: 'var(--code-property, var(--hull))' },
+  { tag: [t.tagName], color: 'var(--code-tag, var(--c1))' },
   { tag: t.invalid, color: 'var(--danger)' }
 ])
 

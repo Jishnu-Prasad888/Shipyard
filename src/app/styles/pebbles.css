@@ -1,0 +1,371 @@
+/*
+ * Pebbles: the look of the Pebbles Obsidian theme (github.com/Jishnu-Prasad888/Pebbles).
+ * Velocity UI shapes with Forest Night colours on a dark forest-green base:
+ * a picture (or a forest gradient) behind frosted-glass panes, a green accent
+ * with dark text on it, amber/teal headings, cyan links and orange bullets.
+ */
+
+:root[data-theme='pebbles'] {
+  /* Forest base, from Pebbles' --color-base-* scale */
+  --pb-00: #07190f;
+  --pb-05: #0b2115;
+  --pb-10: #10271b;
+  --pb-20: #193023;
+  --pb-25: #243a2d;
+  --pb-30: #32473a;
+  --pb-50: #7b9384;
+  --pb-55: #8ea596;
+  --pb-60: #a2b7aa;
+  --pb-70: #b7cabe;
+  --pb-90: #dce6df;
+  --pb-100: #eef3f0;
+  --pb-inner: #0e2518;
+  --pb-outer: #071b10;
+  --pb-accent: hsl(147 41% 45%);
+
+  /* Glass: how solid each layer is over the picture */
+  --pb-blur: 18px;
+  --pb-scrim: rgb(4 16 10 / 0.55);
+  --pb-pane: 78%;
+  --pb-side: 68%;
+  --pb-head: 72%;
+
+  --paper: transparent;
+  --surface: var(--pb-10);
+  --surface-2: var(--pb-20);
+  --sunken: var(--pb-00);
+  --ink: var(--pb-100);
+  --ink-2: var(--pb-70);
+  --ink-3: var(--pb-50);
+  --line: var(--pb-25);
+  --line-strong: var(--pb-30);
+  --grid-dot: rgb(162 183 170 / 0.13);
+
+  --hull: var(--pb-accent);
+  --hull-ink: #0a1a10;
+  --hull-soft: color-mix(in oklab, var(--pb-accent) 22%, transparent);
+  --buoy: #f39c12;
+  --buoy-soft: rgb(243 156 18 / 0.22);
+  --danger: #c78a7a;
+  --danger-soft: rgb(199 138 122 / 0.18);
+  --ok: #8fbc8f;
+
+  --rail-bg: color-mix(in oklab, var(--pb-outer) var(--pb-side), transparent);
+  --rail-ink: var(--pb-55);
+  --rail-ink-hover: var(--pb-100);
+  --rail-on: color-mix(in oklab, var(--pb-accent) 26%, transparent);
+
+  /* Forest Night palette, in Obsidian's canvas order (red, orange, yellow, green, cyan, purple) */
+  --c1: #c78a7a;
+  --c2: #f39c12;
+  --c3: #ffb74d;
+  --c4: #8fbc8f;
+  --c5: #4ecdc4;
+  --c6: #b682d0;
+
+  --h1-color: #f39c12;
+  --h2-color: #ffb74d;
+  --h3-color: #4ecdc4;
+  --h4-color: #8fbc8f;
+  --link-color: #66d9ef;
+  --bullet-color: #f39c12;
+  --code-keyword: #f39c12;
+  --code-string: #4ecdc4;
+  --code-function: #b682d0;
+  --code-property: #66d9ef;
+  --code-tag: #f39c12;
+  --code-value: #8fbc8f;
+  --code-type: #ffb74d;
+  --code-comment: var(--pb-50);
+
+  --font:
+    'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --r-sm: 8px;
+  --r: 8px;
+  --r-lg: 12px;
+  --shadow-node: 0 0 0 0.75px rgb(255 255 255 / 0.04), 0 4px 14px rgb(0 0 0 / 0.28);
+  --shadow-pop: 0 0 0 0.75px rgb(255 255 255 / 0.06), 0 14px 40px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+/* ── The picture behind everything ── */
+
+[data-theme='pebbles'] body {
+  background-color: var(--pb-outer);
+  background-image:
+    linear-gradient(var(--pb-scrim), var(--pb-scrim)),
+    var(
+      --pebbles-image,
+      radial-gradient(ellipse 70% 60% at 28% 18%, #2c5a35 0%, transparent 70%),
+      radial-gradient(ellipse 60% 70% at 85% 95%, #3a2a14 0%, transparent 65%),
+      radial-gradient(ellipse 80% 80% at 60% 50%, #173b24 0%, transparent 75%)
+    ),
+    linear-gradient(160deg, #0e2a19, #061509);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+
+/* ── Frosted panes, joined with square seams ── */
+
+[data-theme='pebbles'] .rail {
+  background: var(--rail-bg);
+  backdrop-filter: blur(var(--pb-blur)) saturate(1.15);
+}
+[data-theme='pebbles'] .sidebar {
+  background: color-mix(in oklab, var(--pb-outer) var(--pb-side), transparent);
+  backdrop-filter: blur(var(--pb-blur)) saturate(1.15);
+  border-right-color: rgb(255 255 255 / 0.05);
+}
+[data-theme='pebbles'] .sidebar-head {
+  border-bottom-color: rgb(255 255 255 / 0.05);
+}
+[data-theme='pebbles'] .tabbar {
+  background: color-mix(in oklab, var(--pb-outer) var(--pb-head), transparent);
+  backdrop-filter: blur(var(--pb-blur)) saturate(1.15);
+  border-bottom-color: rgb(255 255 255 / 0.05);
+  align-items: stretch;
+  padding-left: 0;
+}
+[data-theme='pebbles'] .view {
+  background: color-mix(in oklab, var(--pb-inner) var(--pb-pane), transparent);
+  backdrop-filter: blur(var(--pb-blur)) saturate(1.15);
+}
+[data-theme='pebbles'] :is(.doc-head, .project-head, .backlinks) {
+  background: color-mix(in oklab, var(--pb-outer) 40%, transparent);
+  border-color: rgb(255 255 255 / 0.05);
+}
+
+/* ── Tabs: flat with dividers; the open one is tinted with a green underline ── */
+
+[data-theme='pebbles'] .tab-nav {
+  align-self: center;
+  padding: 0 6px;
+}
+[data-theme='pebbles'] .tabs {
+  align-items: stretch;
+  gap: 0;
+}
+[data-theme='pebbles'] .tab,
+[data-theme='pebbles'] .tab.active {
+  height: auto;
+  margin: 0;
+  border: 0;
+  border-right: 1px solid var(--pb-25);
+  border-radius: 0;
+  color: var(--pb-55);
+}
+[data-theme='pebbles'] .tab .tab-title {
+  font-weight: 400;
+}
+[data-theme='pebbles'] .tab:hover {
+  background: var(--pb-20);
+  color: var(--pb-90);
+}
+[data-theme='pebbles'] .tab.active {
+  background: color-mix(in oklab, var(--pb-accent) 30%, var(--pb-05));
+  box-shadow: inset 0 -2px 0 var(--pb-accent);
+  color: var(--pb-100);
+}
+[data-theme='pebbles'] .tab.active .tab-title {
+  font-weight: 600;
+}
+[data-theme='pebbles'] .tab-new {
+  margin-left: 4px;
+}
+
+/* ── Sidebar: open folders bright with a green edge ── */
+
+[data-theme='pebbles'] .tree-row[aria-expanded='true'] {
+  background: color-mix(in oklab, var(--pb-accent) 22%, transparent);
+  box-shadow: inset 2px 0 0 var(--pb-accent);
+  color: var(--pb-100);
+  font-weight: 600;
+}
+[data-theme='pebbles'] .tree-row[aria-expanded='true'] .chev {
+  color: var(--pb-accent);
+}
+[data-theme='pebbles'] .project-row.active,
+[data-theme='pebbles'] .tree-row.active {
+  background: color-mix(in oklab, var(--pb-accent) 30%, var(--pb-05));
+  color: var(--pb-100);
+}
+[data-theme='pebbles'] .vault-name {
+  font-size: 13px;
+}
+
+/* ── Glass surfaces that float: drawer, palette, menus, dialogs, toolbars ── */
+
+[data-theme='pebbles'] :is(.drawer, .palette, .menu, .modal, .open-card, .graph-panel) {
+  background: color-mix(in oklab, var(--pb-10) 82%, transparent);
+  backdrop-filter: blur(var(--pb-blur)) saturate(1.2);
+  border-color: rgb(255 255 255 / 0.07);
+}
+[data-theme='pebbles'] .scrim {
+  background: rgb(2 10 6 / 0.45);
+}
+[data-theme='pebbles'] :is(.canvas-toolbar, .sel-toolbar, .switcher) {
+  background: color-mix(in oklab, var(--pb-inner) 58%, transparent);
+  backdrop-filter: blur(14px) saturate(1.2);
+  border-color: rgb(255 255 255 / 0.1);
+}
+/* the new-tab page's pill buttons */
+[data-theme='pebbles'] .canvas-toolbar {
+  border-radius: 999px;
+  padding: 5px 8px;
+}
+[data-theme='pebbles'] .canvas-toolbar .tool,
+[data-theme='pebbles'] .canvas-toolbar .icon-btn {
+  border-radius: 999px;
+}
+[data-theme='pebbles'] .open-actions .btn,
+[data-theme='pebbles'] .welcome .btn {
+  border-radius: 999px;
+  height: 40px;
+  padding: 0 18px;
+  background: color-mix(in oklab, var(--pb-inner) 58%, transparent);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    0 8px 24px rgb(0 0 0 / 0.22);
+  border-color: transparent;
+  transition:
+    transform 160ms cubic-bezier(0.3, 0.75, 0, 1),
+    box-shadow 160ms cubic-bezier(0.3, 0.75, 0, 1);
+}
+[data-theme='pebbles'] .open-actions .btn:hover,
+[data-theme='pebbles'] .welcome .btn:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 0 0 1px var(--pb-accent),
+    0 0 0 3px color-mix(in oklab, var(--pb-accent) 25%, transparent),
+    0 12px 30px rgb(0 0 0 / 0.3);
+}
+[data-theme='pebbles'] .open-actions .btn.primary,
+[data-theme='pebbles'] .welcome .btn.primary {
+  background: var(--pb-accent);
+  color: var(--hull-ink);
+}
+[data-theme='pebbles'] .open-vault {
+  background: transparent;
+}
+
+/* ── Controls ── */
+
+[data-theme='pebbles'] .btn {
+  background: rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.08);
+}
+[data-theme='pebbles'] .btn:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+[data-theme='pebbles'] .btn.primary {
+  background: var(--pb-accent);
+  border-color: var(--pb-accent);
+  color: var(--hull-ink);
+  box-shadow: 0 2px 10px color-mix(in oklab, var(--pb-accent) 35%, transparent);
+}
+[data-theme='pebbles'] :is(.input, .textarea, .select, .board-filter) {
+  background: rgb(255 255 255 / 0.04);
+  border-color: rgb(255 255 255 / 0.08);
+}
+[data-theme='pebbles'] .segmented {
+  background: rgb(0 0 0 / 0.22);
+  border-color: rgb(255 255 255 / 0.06);
+}
+[data-theme='pebbles'] .segmented button.on {
+  background: color-mix(in oklab, var(--pb-accent) 30%, var(--pb-05));
+  box-shadow: inset 0 -2px 0 var(--pb-accent);
+}
+
+/* ── Canvas, board, calendar ── */
+
+[data-theme='pebbles'] .edge-label {
+  background: var(--pb-10);
+}
+[data-theme='pebbles'] .group-label {
+  color: var(--h2-color);
+}
+[data-theme='pebbles'] .lane {
+  background: color-mix(
+    in oklab,
+    var(--lane) 8%,
+    color-mix(in oklab, var(--pb-05) 70%, transparent)
+  );
+  border-color: rgb(255 255 255 / 0.05);
+}
+[data-theme='pebbles'] .card {
+  border-color: rgb(255 255 255 / 0.06);
+}
+[data-theme='pebbles'] .cal-grid {
+  background: rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.06);
+}
+[data-theme='pebbles'] .cal-day {
+  background: color-mix(in oklab, var(--pb-05) 70%, transparent);
+}
+[data-theme='pebbles'] .cal-day.other {
+  background: color-mix(in oklab, var(--pb-00) 60%, transparent);
+}
+[data-theme='pebbles'] .cal-dow {
+  background: color-mix(in oklab, var(--pb-10) 80%, transparent);
+}
+[data-theme='pebbles'] .cal-day.today .cal-date span {
+  background: var(--pb-accent);
+  color: var(--hull-ink);
+}
+[data-theme='pebbles'] .project-card,
+[data-theme='pebbles'] .note-card,
+[data-theme='pebbles'] .graph-teaser {
+  border-color: rgb(255 255 255 / 0.06);
+}
+[data-theme='pebbles'] .home-section h2,
+[data-theme='pebbles'] .project-title h1,
+[data-theme='pebbles'] .settings-col h1,
+[data-theme='pebbles'] .welcome h1 {
+  color: var(--h1-color);
+  font-weight: 500;
+}
+
+/* ── Code and Markdown ── */
+
+[data-theme='pebbles'] .md :is(h1, h2, h3, h4) {
+  font-weight: 600;
+}
+[data-theme='pebbles'] .md a {
+  border-bottom: 0;
+}
+[data-theme='pebbles'] .md a:hover {
+  color: #8fe3f5;
+}
+[data-theme='pebbles'] .md code,
+[data-theme='pebbles'] .md pre.code {
+  background: rgb(255 255 255 / 0.05);
+}
+[data-theme='pebbles'] .hljs-keyword,
+[data-theme='pebbles'] .hljs-meta .hljs-keyword,
+[data-theme='pebbles'] .hljs-tag {
+  color: #f39c12;
+}
+[data-theme='pebbles'] .hljs-string {
+  color: #4ecdc4;
+}
+[data-theme='pebbles'] :is(.hljs-title, .hljs-title.function_) {
+  color: #b682d0;
+}
+[data-theme='pebbles'] :is(.hljs-attr, .hljs-property) {
+  color: #66d9ef;
+}
+[data-theme='pebbles'] :is(.hljs-number, .hljs-literal) {
+  color: #8fbc8f;
+}
+[data-theme='pebbles'] .hljs-comment {
+  color: var(--pb-50);
+}
+
+@media print {
+  [data-theme='pebbles'] body {
+    background-image: none;
+  }
+}

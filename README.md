@@ -85,6 +85,8 @@ Lines Shipyard doesn't understand are kept as they are. Settings per device (the
 | Canvas: select several | `Shift`-drag, or `Shift`-click |
 | Canvas: undo, redo, duplicate | `Ctrl Z`, `Ctrl Shift Z`, `Ctrl D` |
 
+The default look is **Pebbles**, taken from the [Pebbles](https://github.com/Jishnu-Prasad888/Pebbles) Obsidian theme: forest green with frosted-glass panes. Pick a picture from your vault to show behind the glass in **Settings › Look**, or switch to Harbor light/dark, Blueprint, Riso or Dusk.
+
 Drag a file from the sidebar or a card from a board onto a canvas to place it there. Paste a link onto a canvas to add it as a link card.
 
 ## Sync and sharing

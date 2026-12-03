@@ -21,14 +21,16 @@ export interface Tab {
 }
 
 /** Light/dark follow the system; the others are complete looks. */
-export type Look = 'system' | 'light' | 'dark' | 'blueprint' | 'riso' | 'dusk'
-export const LOOKS: Look[] = ['system', 'light', 'dark', 'blueprint', 'riso', 'dusk']
+export type Look = 'pebbles' | 'system' | 'light' | 'dark' | 'blueprint' | 'riso' | 'dusk'
+export const LOOKS: Look[] = ['pebbles', 'system', 'light', 'dark', 'blueprint', 'riso', 'dusk']
 
 export type SyncMode = 'off' | 'firebase' | 'server'
 
 export interface Settings {
   theme: Look
   githubToken: string
+  /** Vault-relative image shown behind the Pebbles look's frosted glass. */
+  backgroundImage: string
   minimizeToTray: boolean
   sync: {
     mode: SyncMode
@@ -46,8 +48,9 @@ export interface Settings {
 }
 
 const defaults: Settings = {
-  theme: 'system',
+  theme: 'pebbles',
   githubToken: '',
+  backgroundImage: '',
   minimizeToTray: false,
   sync: { mode: 'off', every: 5 }
 }
@@ -162,7 +165,7 @@ export const useUi = create<UiState>((set, get) => ({
   async loadSettings() {
     try {
       const raw = (await backend.settingsGet()) as Partial<Settings>
-      const theme = LOOKS.includes(raw.theme as Look) ? (raw.theme as Settings['theme']) : 'system'
+      const theme = LOOKS.includes(raw.theme as Look) ? (raw.theme as Settings['theme']) : 'pebbles'
       set({
         settings: {
           ...defaults,

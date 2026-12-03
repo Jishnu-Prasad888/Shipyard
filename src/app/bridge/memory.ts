@@ -25,7 +25,7 @@ export function memoryBackend(seed: Record<string, string> = demoVault()): Backe
   }
   const listeners = new Set<(paths: string[]) => void>()
   let open = true
-  const settings: Record<string, unknown> = { theme: 'system' }
+  const settings: Record<string, unknown> = {}
   const entry = (path: string): FileEntry => {
     const f = files.get(path)
     return f

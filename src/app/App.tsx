@@ -13,7 +13,7 @@ function useTheme() {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
       const look = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme
-      const dark = look === 'dark' || look === 'blueprint' || look === 'dusk'
+      const dark = ['dark', 'blueprint', 'dusk', 'pebbles'].includes(look)
       document.documentElement.dataset.theme = look
       document.documentElement.dataset.mode = dark ? 'dark' : 'light'
     }
@@ -21,6 +21,32 @@ function useTheme() {
     media.addEventListener('change', apply)
     return () => media.removeEventListener('change', apply)
   }, [theme])
+}
+
+/** Shows the chosen vault picture behind the Pebbles look's frosted glass. */
+function useBackgroundPicture(ready: boolean) {
+  const theme = useUi((s) => s.settings.theme)
+  const picture = useUi((s) => s.settings.backgroundImage)
+  useEffect(() => {
+    const root = document.documentElement
+    if (!ready || theme !== 'pebbles' || !picture) {
+      root.style.removeProperty('--pebbles-image')
+      return
+    }
+    let live = true
+    backend
+      .call<string>({ op: 'readBinary', path: picture })
+      .then((b64) => {
+        if (!live) return
+        const ext = picture.split('.').pop()?.toLowerCase() ?? 'png'
+        const mime = ext === 'jpg' ? 'jpeg' : ext === 'svg' ? 'svg+xml' : ext
+        root.style.setProperty('--pebbles-image', `url("data:image/${mime};base64,${b64}")`)
+      })
+      .catch(() => root.style.removeProperty('--pebbles-image'))
+    return () => {
+      live = false
+    }
+  }, [ready, theme, picture])
 }
 
 /** Keeps the open vault in step with the disk (or the share it came from). */
@@ -56,6 +82,7 @@ export function App() {
   const remote = useVault((s) => s.source?.active?.kind === 'remote')
   useTheme()
   useLiveVault(status === 'ready', remote)
+  useBackgroundPicture(status === 'ready')
 
   useEffect(() => {
     useUi

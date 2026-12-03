@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react'
 import { Copy, RefreshCw } from 'lucide-react'
 import { backend, type ShareStatus } from '@/bridge'
+import { pickFile } from '@/components/FilePicker'
 import { useSync } from '@/sync/store'
 import { scheduleSync } from '@/sync/store'
 import { reportError, useUi, type Look, type Settings, type SyncMode } from '@/store/ui'
 import { useVault } from '@/store/vault'
 
 const LOOK_OPTIONS: { id: Look; name: string; note: string; paper: string; dots: string[] }[] = [
+  {
+    id: 'pebbles',
+    name: 'Pebbles',
+    note: 'Forest green and frosted glass, from your Obsidian theme',
+    paper:
+      'radial-gradient(ellipse at 30% 20%, #2c5a35, transparent 70%), linear-gradient(160deg, #0e2a19, #061509)',
+    dots: ['hsl(147 41% 45%)', '#f39c12', '#4ecdc4']
+  },
   {
     id: 'system',
     name: 'Match system',
@@ -82,6 +91,34 @@ export function SettingsView() {
               ))}
             </div>
           </div>
+          {settings.theme === 'pebbles' && (
+            <div className="field">
+              <span>Background picture</span>
+              <div className="row">
+                <span className="muted">{settings.backgroundImage || 'Forest gradient'}</span>
+                <button
+                  className="btn small"
+                  onClick={async () => {
+                    const path = await pickFile('Choose a picture from the vault', (p) =>
+                      /\.(png|jpe?g|webp|gif|avif)$/i.test(p)
+                    )
+                    if (path) save({ backgroundImage: path })
+                  }}
+                >
+                  Choose picture
+                </button>
+                {settings.backgroundImage && (
+                  <button className="btn small ghost" onClick={() => save({ backgroundImage: '' })}>
+                    Use the gradient
+                  </button>
+                )}
+              </div>
+              <small>
+                Shown behind the frosted panes, like Pebbles’ pic.png. Put the image anywhere in
+                your vault.
+              </small>
+            </div>
+          )}
           {backend.native && (
             <label className="check">
               <input
