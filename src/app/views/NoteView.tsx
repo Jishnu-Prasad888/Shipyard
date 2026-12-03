@@ -4,6 +4,7 @@ import { CodeEditor } from '@/components/CodeEditor'
 import { Markdown } from '@/components/Markdown'
 import { showMenu } from '@/components/overlays'
 import { deletePath, openPath, renamePath } from '@/lib/actions'
+import { tagColor } from '@/lib/colors'
 import { parseFrontmatter } from '@/lib/frontmatter'
 import { dirname, stem } from '@/lib/links'
 import { reportError } from '@/store/ui'
@@ -251,7 +252,7 @@ export function NoteView({ path, focus }: { path: string; focus?: string }) {
               {note && note.tags.length > 0 && (
                 <div className="chips">
                   {note.tags.map((t) => (
-                    <span key={t} className="chip tag">
+                    <span key={t} className="chip tag" style={{ ['--tag' as string]: tagColor(t) }}>
                       #{t}
                     </span>
                   ))}

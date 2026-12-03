@@ -1091,26 +1091,26 @@
   max-width: 100%;
   border-radius: var(--r);
 }
-[data-theme='dark'] .hljs {
+[data-mode='dark'] .hljs {
   color: #c9d1d9;
 }
-[data-theme='dark'] .hljs-keyword,
-[data-theme='dark'] .hljs-meta .hljs-keyword {
+[data-mode='dark'] .hljs-keyword,
+[data-mode='dark'] .hljs-meta .hljs-keyword {
   color: #ff7b72;
 }
-[data-theme='dark'] .hljs-string {
+[data-mode='dark'] .hljs-string {
   color: #a5d6ff;
 }
-[data-theme='dark'] .hljs-title,
-[data-theme='dark'] .hljs-title.function_ {
+[data-mode='dark'] .hljs-title,
+[data-mode='dark'] .hljs-title.function_ {
   color: #d2a8ff;
 }
-[data-theme='dark'] .hljs-comment {
+[data-mode='dark'] .hljs-comment {
   color: #8b949e;
 }
-[data-theme='dark'] .hljs-number,
-[data-theme='dark'] .hljs-literal,
-[data-theme='dark'] .hljs-attr {
+[data-mode='dark'] .hljs-number,
+[data-mode='dark'] .hljs-literal,
+[data-mode='dark'] .hljs-attr {
   color: #79c0ff;
 }
 
@@ -1188,9 +1188,6 @@
 }
 .lane-done {
   color: var(--ok);
-}
-.lane:has(.lane-done) {
-  background: color-mix(in srgb, var(--ok) 6%, var(--surface-2));
 }
 .lane-count {
   color: var(--ink-3);
@@ -2406,6 +2403,47 @@ button.doc-title:hover {
 }
 
 /* ── Settings ── */
+
+.looks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.look-tile {
+  display: grid;
+  gap: 3px;
+  padding: 8px 8px 10px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  text-align: left;
+}
+.look-tile:hover {
+  border-color: var(--line-strong);
+}
+.look-tile.on {
+  border-color: var(--hull);
+  box-shadow: 0 0 0 3px var(--hull-soft);
+}
+.look-swatch {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 54px;
+  margin-bottom: 5px;
+  padding: 8px;
+  border-radius: var(--r);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+}
+.look-swatch i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgb(0 0 0 / 0.15);
+}
+.look-tile .muted {
+  font-size: var(--text-xs);
+}
 
 .settings {
   height: 100%;

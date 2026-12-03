@@ -12,6 +12,7 @@ import {
   updateCard,
   updateLane
 } from '@/lib/kanban'
+import { laneColor } from '@/lib/colors'
 import { editBoard } from '@/lib/taskOps'
 import { useUi } from '@/store/ui'
 import { useVault } from '@/store/vault'
@@ -133,6 +134,7 @@ export function BoardView({ path }: { path: string }) {
           <section
             key={li}
             className={`lane${laneDrop === li ? ' lane-drop' : ''}`}
+            style={{ ['--lane' as string]: laneColor(li, lane.title, lane.complete) }}
             onDragOver={(e) => {
               if (e.dataTransfer.types.includes(DRAG_LANE)) {
                 e.preventDefault()

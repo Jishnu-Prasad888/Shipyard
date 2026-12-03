@@ -3,8 +3,53 @@ import { Copy, RefreshCw } from 'lucide-react'
 import { backend, type ShareStatus } from '@/bridge'
 import { useSync } from '@/sync/store'
 import { scheduleSync } from '@/sync/store'
-import { reportError, useUi, type Settings, type SyncMode } from '@/store/ui'
+import { reportError, useUi, type Look, type Settings, type SyncMode } from '@/store/ui'
 import { useVault } from '@/store/vault'
+
+const LOOK_OPTIONS: { id: Look; name: string; note: string; paper: string; dots: string[] }[] = [
+  {
+    id: 'system',
+    name: 'Match system',
+    note: 'Light or dark with your OS',
+    paper: 'linear-gradient(135deg, #f3f5f9 50%, #0e1318 50%)',
+    dots: ['#0b6e79', '#4fc3cc', '#f5b700']
+  },
+  {
+    id: 'light',
+    name: 'Harbor light',
+    note: 'Calm teal on cool paper',
+    paper: '#f3f5f9',
+    dots: ['#0b6e79', '#2e7bd6', '#f5b700']
+  },
+  {
+    id: 'dark',
+    name: 'Harbor dark',
+    note: 'The same, after hours',
+    paper: '#0e1318',
+    dots: ['#4fc3cc', '#5b9bea', '#ffc83d']
+  },
+  {
+    id: 'blueprint',
+    name: 'Blueprint',
+    note: 'Ship drawings: blue paper, white lines',
+    paper: '#0f3a68',
+    dots: ['#ffffff', '#ffd23f', '#ff8a3d']
+  },
+  {
+    id: 'riso',
+    name: 'Riso',
+    note: 'Bright print with bold outlines',
+    paper: '#eceefe',
+    dots: ['#5b3df5', '#ff5c7a', '#ffd60a']
+  },
+  {
+    id: 'dusk',
+    name: 'Dusk',
+    note: 'Plum night with neon accents',
+    paper: '#16102a',
+    dots: ['#ff4fa3', '#ffe14d', '#4fc6ff']
+  }
+]
 
 export function SettingsView() {
   const settings = useUi((s) => s.settings)
@@ -17,15 +62,22 @@ export function SettingsView() {
         <section className="settings-section">
           <h2>Appearance</h2>
           <div className="field">
-            <span>Theme</span>
-            <div className="segmented">
-              {(['system', 'light', 'dark'] as const).map((t) => (
+            <span>Look</span>
+            <div className="looks">
+              {LOOK_OPTIONS.map((l) => (
                 <button
-                  key={t}
-                  className={settings.theme === t ? 'on' : ''}
-                  onClick={() => save({ theme: t })}
+                  key={l.id}
+                  className={`look-tile${settings.theme === l.id ? ' on' : ''}`}
+                  onClick={() => save({ theme: l.id })}
+                  aria-pressed={settings.theme === l.id}
                 >
-                  {t === 'system' ? 'Match system' : t === 'light' ? 'Light' : 'Dark'}
+                  <span className="look-swatch" style={{ background: l.paper }}>
+                    {l.dots.map((c, i) => (
+                      <i key={i} style={{ background: c }} />
+                    ))}
+                  </span>
+                  <strong>{l.name}</strong>
+                  <span className="muted">{l.note}</span>
                 </button>
               ))}
             </div>

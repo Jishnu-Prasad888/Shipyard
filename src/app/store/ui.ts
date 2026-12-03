@@ -20,10 +20,14 @@ export interface Tab {
   at: number
 }
 
+/** Light/dark follow the system; the others are complete looks. */
+export type Look = 'system' | 'light' | 'dark' | 'blueprint' | 'riso' | 'dusk'
+export const LOOKS: Look[] = ['system', 'light', 'dark', 'blueprint', 'riso', 'dusk']
+
 export type SyncMode = 'off' | 'firebase' | 'server'
 
 export interface Settings {
-  theme: 'system' | 'light' | 'dark'
+  theme: Look
   githubToken: string
   minimizeToTray: boolean
   sync: {
@@ -158,9 +162,7 @@ export const useUi = create<UiState>((set, get) => ({
   async loadSettings() {
     try {
       const raw = (await backend.settingsGet()) as Partial<Settings>
-      const theme = ['system', 'light', 'dark'].includes(raw.theme as string)
-        ? (raw.theme as Settings['theme'])
-        : 'system'
+      const theme = LOOKS.includes(raw.theme as Look) ? (raw.theme as Settings['theme']) : 'system'
       set({
         settings: {
           ...defaults,

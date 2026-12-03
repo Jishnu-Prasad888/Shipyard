@@ -1,4 +1,5 @@
 import { CalendarDays, CheckSquare, FileText } from 'lucide-react'
+import { tagColor } from '@/lib/colors'
 import { dueLabel, dueState } from '@/lib/dates'
 import type { TaskItem } from '@/lib/vaultIndex'
 
@@ -32,7 +33,7 @@ export function TaskChips({ task, showLane = false }: { task: TaskItem; showLane
         </span>
       )}
       {meta.tags.map((t) => (
-        <span key={t} className="chip tag">
+        <span key={t} className="chip tag" style={{ ['--tag' as string]: tagColor(t) }}>
           #{t}
         </span>
       ))}

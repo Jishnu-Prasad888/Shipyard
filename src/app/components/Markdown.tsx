@@ -3,6 +3,7 @@ import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js/lib/common'
 import { backend } from '@/bridge'
 import { newNote, openPath } from '@/lib/actions'
+import { tagColor } from '@/lib/colors'
 import { dirname, extname } from '@/lib/links'
 import { useUi } from '@/store/ui'
 import { useVault } from '@/store/vault'
@@ -80,7 +81,7 @@ function createRenderer() {
     return true
   })
   md.renderer.rules.tag = (tokens, i) =>
-    `<span class="md-tag">#${escapeHtml(tokens[i].content)}</span>`
+    `<span class="md-tag" style="--tag:${tagColor(tokens[i].content)}">#${escapeHtml(tokens[i].content)}</span>`
 
   // Board/task metadata shown as chips instead of raw syntax.
   md.inline.ruler.after('tag', 'kanban_date', (state, silent) => {

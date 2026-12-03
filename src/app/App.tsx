@@ -12,8 +12,10 @@ function useTheme() {
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
-      const dark = theme === 'dark' || (theme === 'system' && media.matches)
-      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      const look = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme
+      const dark = look === 'dark' || look === 'blueprint' || look === 'dusk'
+      document.documentElement.dataset.theme = look
+      document.documentElement.dataset.mode = dark ? 'dark' : 'light'
     }
     apply()
     media.addEventListener('change', apply)
