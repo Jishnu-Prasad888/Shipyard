@@ -1,4 +1,4 @@
-//! Headless sharing server: serves a Shipyard folder on the network so the
+//! Headless sharing server: serves a Shipyard vault on the network so the
 //! desktop app on other machines can open it by IP address. Useful on a NAS,
 //! home server or any machine without a desktop session.
 //!
@@ -9,7 +9,7 @@
 //! The token can also come from the `SHIPYARD_TOKEN` environment variable.
 //! When neither is given a random token is generated and printed.
 
-use shipyard_core::{generate_token, local_ip, server, FileStore, ServerConfig, DEFAULT_PORT};
+use shipyard_core::{generate_token, local_ip, server, ServerConfig, Vault, DEFAULT_PORT};
 use std::sync::Arc;
 
 fn usage() -> ! {
@@ -47,7 +47,7 @@ fn main() {
     }
 
     let folder = folder.unwrap_or_else(|| usage());
-    let store = match FileStore::open(&folder) {
+    let store = match Vault::open(&folder) {
         Ok(store) => Arc::new(store),
         Err(e) => {
             eprintln!("could not open {folder}: {e}");
@@ -81,7 +81,7 @@ fn main() {
     if read_only {
         println!("Mode:    read-only");
     }
-    println!("In Shipyard choose \"Connect to a shared folder\" and enter the address and token.");
+    println!("In Shipyard choose \"Connect to a shared vault\" and enter the address and token.");
 
     loop {
         std::thread::park();

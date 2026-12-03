@@ -25,7 +25,18 @@ export default defineConfig(
     },
     rules: {
       ...eslintPluginReactHooks.configs.recommended.rules,
-      ...eslintPluginReactRefresh.configs.vite.rules
+      ...eslintPluginReactRefresh.configs.vite.rules,
+      // Component return types are inferred; spelling them out adds noise.
+      '@typescript-eslint/explicit-function-return-type': 'off',
+      'react-refresh/only-export-components': 'warn',
+      // These check code for the React Compiler, which this app does not use.
+      // The "latest value in a ref" and "reset state when a prop changes"
+      // patterns they flag are intentional here.
+      'react-hooks/refs': 'off',
+      'react-hooks/set-state-in-effect': 'off',
+      'react-hooks/immutability': 'off',
+      'react-hooks/globals': 'off',
+      'react-hooks/preserve-manual-memoization': 'off'
     }
   },
   eslintConfigPrettier

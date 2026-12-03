@@ -1,11 +1,11 @@
-//! App-wide state: which folder is open, network sharing, and the small
+//! App-wide state: which vault is open, network sharing, and the small
 //! per-device config file (settings, recent folders).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use shipyard_core::{
-    generate_token, server, store::write_atomic, FileStore, RemoteClient, ServerConfig,
-    ServerHandle, Source, DEFAULT_PORT,
+    generate_token, server, vault::write_atomic, RemoteClient, ServerConfig, ServerHandle,
+    Source, Vault, DEFAULT_PORT,
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -90,13 +90,10 @@ impl Default for AppConfig {
 
 pub fn default_settings() -> Value {
     json!({
-        "theme": "light",
-        "firebaseEnabled": false,
-        "syncEnabled": false,
-        "minimizeToTray": true,
-        "serverUrl": null,
-        "serverSyncEnabled": false,
-        "lastServerSyncAt": null
+        "theme": "system",
+        "minimizeToTray": false,
+        "githubToken": "",
+        "sync": { "mode": "off" }
     })
 }
 
@@ -169,13 +166,13 @@ impl AppState {
     }
 
     pub fn open_local(&self, path: &str, persist_last: bool) -> Result<SourceDescriptor, String> {
-        let store = FileStore::open(path).map_err(|e| e.to_string())?;
+        let vault = Vault::open(path).map_err(|e| e.to_string())?;
         let descriptor = SourceDescriptor::Local {
-            path: store.root().to_string_lossy().into_owned(),
+            path: vault.root().to_string_lossy().into_owned(),
         };
-        let store = Arc::new(store);
+        let vault = Arc::new(vault);
         *self.active.write().unwrap() = Some(ActiveSource {
-            source: Source::Local(store),
+            source: Source::Local(vault),
             descriptor: descriptor.clone(),
         });
         self.remember(&descriptor, persist_last);
@@ -186,7 +183,7 @@ impl AppState {
     /// Connects to a shared folder; `info()` performs a network call.
     pub fn open_remote(&self, address: &str, token: &str) -> Result<SourceDescriptor, String> {
         let client = RemoteClient::new(address, token).map_err(|e| e.to_string())?;
-        client.info().map_err(|e| e.to_string())?;
+        client.connect_check().map_err(|e| e.to_string())?;
         let descriptor = SourceDescriptor::Remote {
             address: client.base_url().trim_start_matches("http://").to_string(),
             token: token.trim().to_string(),
@@ -239,12 +236,12 @@ impl AppState {
     }
 
     pub fn start_share(&self, update: ShareConfig) -> Result<(), String> {
-        let store = match self.current_source() {
-            Some(Source::Local(store)) => store,
+        let vault = match self.current_source() {
+            Some(Source::Local(vault)) => vault,
             Some(Source::Remote(_)) => {
-                return Err("Only folders on this computer can be shared.".into())
+                return Err("Only vaults on this computer can be shared.".into())
             }
-            None => return Err("Open a folder first.".into()),
+            None => return Err("Open a vault first.".into()),
         };
         self.stop_share_server();
         let mut update = update;
@@ -255,7 +252,7 @@ impl AppState {
             update.host = "0.0.0.0".into();
         }
         let result = server::start(
-            store,
+            vault,
             ServerConfig {
                 host: update.host.clone(),
                 port: update.port,

@@ -1,10 +1,10 @@
-//! Client for a folder shared by another machine (see [`crate::server`]).
+//! Client for a vault shared by another machine (see [`crate::server`]).
 
 use serde_json::Value;
 use std::io::Read;
 use std::time::Duration;
 
-use crate::{Error, QueryArgs, Result, DEFAULT_PORT};
+use crate::{Error, Result, VaultOp, DEFAULT_PORT};
 
 #[derive(Clone)]
 pub struct RemoteClient {
@@ -70,7 +70,7 @@ impl RemoteClient {
             Err(ureq::Error::Status(code, r)) => (code, r),
             Err(ureq::Error::Transport(t)) => {
                 return Err(Error::Remote(format!(
-                    "could not reach the shared folder: {t}"
+                    "could not reach the shared vault: {t}"
                 )))
             }
         };
@@ -91,11 +91,6 @@ impl RemoteClient {
                 .get("error")
                 .and_then(Value::as_str)
                 .unwrap_or("request failed");
-            if message.starts_with("unknown operation") {
-                return Err(Error::Remote(format!(
-                    "{message}. The computer sharing this folder runs an older Shipyard; update it to use this feature."
-                )));
-            }
             Err(Error::Remote(message.to_string()))
         }
     }
@@ -110,11 +105,23 @@ impl RemoteClient {
         Self::unwrap_envelope(response)
     }
 
-    pub fn query(&self, args: &QueryArgs) -> Result<Value> {
-        let body = serde_json::to_string(args)?;
+    /// Checks the address and token and that the other side speaks the
+    /// vault protocol (older Shipyard versions shared records instead).
+    pub fn connect_check(&self) -> Result<Value> {
+        let info = self.info()?;
+        if info.get("protocol").and_then(Value::as_u64) != Some(crate::PROTOCOL_VERSION as u64) {
+            return Err(Error::Remote(
+                "the computer sharing this vault runs a different Shipyard version; update both to the same version".into(),
+            ));
+        }
+        Ok(info)
+    }
+
+    pub fn call(&self, op: &VaultOp) -> Result<Value> {
+        let body = serde_json::to_string(op)?;
         let response = self
             .agent
-            .post(&format!("{}/api/query", self.base_url))
+            .post(&format!("{}/api/call", self.base_url))
             .set("Authorization", &format!("Bearer {}", self.token))
             .set("Content-Type", "application/json")
             .send_string(&body);
@@ -125,7 +132,7 @@ impl RemoteClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{server, FileStore, ServerConfig};
+    use crate::{server, ServerConfig, Vault};
     use serde_json::json;
     use std::sync::Arc;
 
@@ -154,55 +161,55 @@ mod tests {
         assert!(normalize_address("  ").is_err());
     }
 
-    #[test]
-    fn remote_client_reads_and_writes_a_shared_folder() {
+    fn temp_vault() -> (Arc<Vault>, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("shipyard-share-{}", uuid::Uuid::new_v4()));
-        let store = Arc::new(FileStore::open(&dir).unwrap());
-        let handle = server::start(
-            store.clone(),
+        (Arc::new(Vault::open(&dir).unwrap()), dir)
+    }
+
+    fn start(vault: Arc<Vault>, read_only: bool) -> server::ServerHandle {
+        server::start(
+            vault,
             ServerConfig {
                 host: "127.0.0.1".into(),
                 port: 0,
                 token: "secret".into(),
-                read_only: false,
+                read_only,
             },
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn remote_client_reads_and_writes_a_shared_vault() {
+        let (vault, dir) = temp_vault();
+        let handle = start(vault.clone(), false);
         let address = format!("127.0.0.1:{}", handle.port());
 
         let client = RemoteClient::new(&address, "secret").unwrap();
-        assert_eq!(client.info().unwrap()["format"], "shipyard-folder");
+        assert_eq!(client.connect_check().unwrap()["protocol"], crate::PROTOCOL_VERSION);
 
-        let create = QueryArgs {
-            operation: "create".into(),
-            table: Some("projects".into()),
-            data: Some(json!({"id": "p1", "name": "Remote project"})),
-            ..Default::default()
-        };
-        client.query(&create).unwrap();
-        assert_eq!(
-            store.find_by_id("projects", "p1").unwrap().unwrap()["name"],
-            "Remote project"
-        );
-
-        let all = client
-            .query(&QueryArgs {
-                operation: "findAll".into(),
-                table: Some("projects".into()),
-                ..Default::default()
+        client
+            .call(&VaultOp::Write {
+                path: "Ship/Board.md".into(),
+                content: "## To do".into(),
             })
             .unwrap();
-        assert_eq!(all.as_array().unwrap().len(), 1);
+        assert_eq!(vault.read("Ship/Board.md").unwrap(), "## To do");
+
+        let listed = client.call(&VaultOp::List).unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 2);
+        assert_eq!(
+            client
+                .call(&VaultOp::Read { path: "Ship/Board.md".into() })
+                .unwrap(),
+            json!("## To do")
+        );
 
         let bad_token = RemoteClient::new(&address, "wrong").unwrap();
         assert!(bad_token.info().is_err());
-
-        let bad_query = client.query(&QueryArgs {
-            operation: "findAll".into(),
-            table: Some("../secrets".into()),
-            ..Default::default()
-        });
-        assert!(bad_query.is_err());
+        assert!(client
+            .call(&VaultOp::Read { path: "../secrets".into() })
+            .is_err());
 
         handle.stop();
         std::fs::remove_dir_all(dir).ok();
@@ -210,26 +217,14 @@ mod tests {
 
     #[test]
     fn read_only_shares_reject_writes() {
-        let dir = std::env::temp_dir().join(format!("shipyard-share-{}", uuid::Uuid::new_v4()));
-        let store = Arc::new(FileStore::open(&dir).unwrap());
-        let handle = server::start(
-            store,
-            ServerConfig {
-                host: "127.0.0.1".into(),
-                port: 0,
-                token: "t".into(),
-                read_only: true,
-            },
-        )
-        .unwrap();
-        let client = RemoteClient::new(&format!("127.0.0.1:{}", handle.port()), "t").unwrap();
-        let result = client.query(&QueryArgs {
-            operation: "create".into(),
-            table: Some("tags".into()),
-            data: Some(json!({"name": "x"})),
-            ..Default::default()
-        });
-        assert!(result.is_err());
+        let (vault, dir) = temp_vault();
+        vault.write("a.md", "x").unwrap();
+        let handle = start(vault, true);
+        let client = RemoteClient::new(&format!("127.0.0.1:{}", handle.port()), "secret").unwrap();
+        assert!(client
+            .call(&VaultOp::Delete { path: "a.md".into() })
+            .is_err());
+        assert_eq!(client.call(&VaultOp::Read { path: "a.md".into() }).unwrap(), json!("x"));
         handle.stop();
         std::fs::remove_dir_all(dir).ok();
     }

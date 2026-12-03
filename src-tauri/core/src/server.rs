@@ -1,10 +1,10 @@
-//! Shares a local folder over the network so other Shipyard instances can
+//! Shares a local vault over the network so other Shipyard instances can
 //! open it by IP address.
 //!
 //! Endpoints (JSON over HTTP):
 //! - `GET  /health`      liveness check, no token needed
-//! - `GET  /api/info`    folder name and format
-//! - `POST /api/query`   body: [`QueryArgs`], returns `{ "ok": true, "data": ... }`
+//! - `GET  /api/info`    vault name and protocol version
+//! - `POST /api/call`    body: a [`VaultOp`], returns `{ "ok": true, "data": ... }`
 //!
 //! Every `/api` request must carry `Authorization: Bearer <token>`.
 
@@ -17,7 +17,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use crate::{execute, Error, FileStore, QueryArgs, Result};
+use crate::{execute, Error, Result, Vault, VaultOp};
 
 const MAX_BODY_BYTES: u64 = 64 * 1024 * 1024;
 const WORKERS: usize = 4;
@@ -61,10 +61,10 @@ impl Drop for ServerHandle {
     }
 }
 
-pub fn start(store: Arc<FileStore>, config: ServerConfig) -> Result<ServerHandle> {
+pub fn start(store: Arc<Vault>, config: ServerConfig) -> Result<ServerHandle> {
     if config.token.trim().is_empty() {
         return Err(Error::InvalidInput(
-            "an access token is required to share a folder".into(),
+            "an access token is required to share a vault".into(),
         ));
     }
     let bind = format!("{}:{}", config.host, config.port);
@@ -128,14 +128,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-fn is_write(operation: &str) -> bool {
-    matches!(
-        operation,
-        "create" | "update" | "delete" | "markSynced" | "saveAsset"
-    )
-}
-
-fn handle(store: &FileStore, config: &ServerConfig, mut request: Request) {
+fn handle(store: &Vault, config: &ServerConfig, mut request: Request) {
     let path = request.url().split('?').next().unwrap_or("").to_string();
     let method = request.method().clone();
 
@@ -145,26 +138,18 @@ fn handle(store: &FileStore, config: &ServerConfig, mut request: Request) {
             401,
             &json!({ "ok": false, "error": "invalid or missing access token" }),
         ),
-        (Method::Get, "/api/info") => {
-            let name = store
-                .root()
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("Shared folder");
-            json_response(
-                200,
-                &json!({
-                    "ok": true,
-                    "data": {
-                        "name": name,
-                        "format": crate::store::FORMAT,
-                        "version": crate::store::FORMAT_VERSION,
-                        "readOnly": config.read_only,
-                    }
-                }),
-            )
-        }
-        (Method::Post, "/api/query") => {
+        (Method::Get, "/api/info") => json_response(
+            200,
+            &json!({
+                "ok": true,
+                "data": {
+                    "name": store.name(),
+                    "protocol": crate::PROTOCOL_VERSION,
+                    "readOnly": config.read_only,
+                }
+            }),
+        ),
+        (Method::Post, "/api/call") => {
             let mut body = Vec::new();
             let read = request
                 .as_reader()
@@ -173,13 +158,13 @@ fn handle(store: &FileStore, config: &ServerConfig, mut request: Request) {
             if read.is_err() || body.len() as u64 > MAX_BODY_BYTES {
                 json_response(413, &json!({ "ok": false, "error": "request too large" }))
             } else {
-                match serde_json::from_slice::<QueryArgs>(&body) {
+                match serde_json::from_slice::<VaultOp>(&body) {
                     Err(e) => json_response(400, &json!({ "ok": false, "error": e.to_string() })),
-                    Ok(args) if config.read_only && is_write(&args.operation) => json_response(
+                    Ok(op) if config.read_only && op.is_write() => json_response(
                         403,
-                        &json!({ "ok": false, "error": "this folder is shared read-only" }),
+                        &json!({ "ok": false, "error": "this vault is shared read-only" }),
                     ),
-                    Ok(args) => match execute(store, &args) {
+                    Ok(op) => match execute(store, &op) {
                         Ok(data) => json_response(200, &json!({ "ok": true, "data": data })),
                         Err(e) => {
                             json_response(400, &json!({ "ok": false, "error": e.to_string() }))

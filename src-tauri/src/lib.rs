@@ -5,15 +5,14 @@ use tauri::{
 };
 
 mod commands;
-mod screenshot;
-mod dev_seed;
 mod state;
+mod watch;
 
 use state::{AppState, SourceDescriptor, PORTABLE_DIR};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// Folder passed with `--data <path>` (or `--data=<path>`) or the
+/// Vault passed with `--data <path>` (or `--data=<path>`) or the
 /// `SHIPYARD_DATA_DIR` environment variable.
 fn data_dir_override() -> Option<PathBuf> {
     let mut args = std::env::args().skip(1);
@@ -41,7 +40,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         .setup(|app| {
             // ── Resolve where settings and data live ──
             let portable = portable_dir();
@@ -75,19 +73,8 @@ pub fn run() {
                 }
             }
 
-            // Demo data for development: SHIPYARD_DEMO_SEED=1 (or "reset").
-            if cfg!(debug_assertions) {
-                if let Ok(mode) = std::env::var("SHIPYARD_DEMO_SEED") {
-                    if let Some(shipyard_core::Source::Local(store)) = state.current_source() {
-                        let reset = mode.eq_ignore_ascii_case("reset");
-                        if let Err(e) = dev_seed::seed_demo_data(&store, reset) {
-                            eprintln!("shipyard: demo seed failed: {e}");
-                        }
-                    }
-                }
-            }
-
             app.manage(state);
+            app.manage(watch::Watcher::default());
 
             // ── System Tray ──
             let open_item = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
@@ -141,7 +128,7 @@ pub fn run() {
                         if settings
                             .get("minimizeToTray")
                             .and_then(|v| v.as_bool())
-                            .unwrap_or(true)
+                            .unwrap_or(false)
                         {
                             api.prevent_close();
                             if let Some(win) = app_handle.get_webview_window("main") {
@@ -155,7 +142,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::db_query,
+            commands::vault_call,
             commands::source_status,
             commands::source_open_local,
             commands::source_open_remote,
@@ -166,16 +153,10 @@ pub fn run() {
             commands::share_stop,
             commands::settings_get,
             commands::settings_save,
-            commands::sync_status,
-            commands::sync_push,
-            commands::sync_pull,
-            commands::sync_test,
-            commands::sync_mark_synced,
-            commands::export_save_file,
-            commands::export_save_folder,
-            commands::export_open_item,
-            commands::dark_mode_toggle,
-            screenshot::screenshot_capture,
+            commands::code_list,
+            commands::code_read,
+            commands::fetch_text,
+            commands::open_external,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,11 +1,13 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
-use shipyard_core::{local_ip, QueryArgs, Source};
-use std::path::PathBuf;
+use shipyard_core::{local_ip, Source, VaultOp};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 
 use crate::state::{AppState, ShareConfig, SourceDescriptor};
+use crate::watch::Watcher;
 
 type AppStateRef<'a> = State<'a, Arc<AppState>>;
 
@@ -23,18 +25,18 @@ where
 fn require_source(state: &AppState) -> Result<Source, String> {
     state
         .current_source()
-        .ok_or_else(|| "No folder is open. Open a folder to continue.".to_string())
+        .ok_or_else(|| "No vault is open. Open a vault to continue.".to_string())
 }
 
-// ── Data (replaces all window.electron.db.* calls) ──
+// ── Vault files ──
 
 #[tauri::command]
-pub async fn db_query(state: AppStateRef<'_>, args: QueryArgs) -> Result<Value, String> {
+pub async fn vault_call(state: AppStateRef<'_>, op: VaultOp) -> Result<Value, String> {
     let source = require_source(&state)?;
-    blocking(move || source.query(&args).map_err(|e| e.to_string())).await
+    blocking(move || source.call(&op).map_err(|e| e.to_string())).await
 }
 
-// ── Data folder ──
+// ── Choosing a vault ──
 
 fn descriptor_json(descriptor: &SourceDescriptor) -> Value {
     let mut value = serde_json::to_value(descriptor).unwrap_or(Value::Null);
@@ -42,13 +44,25 @@ fn descriptor_json(descriptor: &SourceDescriptor) -> Value {
     value
 }
 
+fn restart_watcher(app: &AppHandle, state: &AppState, watcher: &Watcher) {
+    match state.current_source() {
+        Some(Source::Local(vault)) => watcher.watch(app.clone(), vault.root().to_path_buf()),
+        _ => watcher.stop(),
+    }
+}
+
 #[tauri::command]
-pub async fn source_status(state: AppStateRef<'_>) -> Result<Value, String> {
+pub async fn source_status(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    watcher: State<'_, Watcher>,
+) -> Result<Value, String> {
+    restart_watcher(&app, &state, &watcher);
     let state = state.inner().clone();
     blocking(move || {
         let active = state.current_descriptor();
         let (reachable, error) = match state.current_source() {
-            Some(Source::Remote(client)) => match client.info() {
+            Some(Source::Remote(client)) => match client.connect_check() {
                 Ok(_) => (true, None),
                 Err(e) => (false, Some(e.to_string())),
             },
@@ -75,26 +89,33 @@ pub async fn source_status(state: AppStateRef<'_>) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn source_open_local(state: AppStateRef<'_>, path: String) -> Result<Value, String> {
-    let state = state.inner().clone();
-    blocking(move || {
-        if state.portable {
-            // Portable mode keeps its folder; other folders open for this run only.
-            state.open_local(&path, false)
-        } else {
-            state.open_local(&path, true)
-        }
-        .map(|d| descriptor_json(&d))
+pub async fn source_open_local(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    watcher: State<'_, Watcher>,
+    path: String,
+) -> Result<Value, String> {
+    let state_arc = state.inner().clone();
+    let result = blocking(move || {
+        // Portable mode keeps its vault; other vaults open for this run only.
+        let persist = !state_arc.portable;
+        state_arc
+            .open_local(&path, persist)
+            .map(|d| descriptor_json(&d))
     })
-    .await
+    .await?;
+    restart_watcher(&app, &state, &watcher);
+    Ok(result)
 }
 
 #[tauri::command]
 pub async fn source_open_remote(
     state: AppStateRef<'_>,
+    watcher: State<'_, Watcher>,
     address: String,
     token: String,
 ) -> Result<Value, String> {
+    watcher.stop();
     let state = state.inner().clone();
     blocking(move || {
         state
@@ -105,7 +126,8 @@ pub async fn source_open_remote(
 }
 
 #[tauri::command]
-pub fn source_close(state: AppStateRef<'_>) {
+pub fn source_close(state: AppStateRef<'_>, watcher: State<'_, Watcher>) {
+    watcher.stop();
     state.close();
 }
 
@@ -167,7 +189,7 @@ pub fn share_stop(state: AppStateRef<'_>) -> Value {
     share_status(state)
 }
 
-// ── Settings (stored per device, not in the data folder) ──
+// ── Settings (stored per device, not in the vault) ──
 
 #[tauri::command]
 pub fn settings_get(state: AppStateRef<'_>) -> Value {
@@ -181,156 +203,153 @@ pub fn settings_save(state: AppStateRef<'_>, settings: Value) -> Value {
     settings
 }
 
-// ── Sync ──
-// Firebase and server sync run in the renderer; these keep the API surface.
+// ── Reading a code folder on this computer (read-only, outside the vault) ──
 
-#[tauri::command]
-pub async fn sync_status(state: AppStateRef<'_>) -> Result<Value, String> {
-    let unsynced = match state.current_source() {
-        Some(source) => blocking(move || {
-            source
-                .query(&QueryArgs {
-                    operation: "unsyncedCount".into(),
-                    ..Default::default()
-                })
-                .map_err(|e| e.to_string())
-        })
-        .await
-        .unwrap_or(json!(0)),
-        None => json!(0),
+const CODE_SKIP: &[&str] = &[
+    ".git",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    ".next",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".idea",
+    ".vscode",
+];
+const CODE_MAX_ENTRIES: usize = 20_000;
+const CODE_MAX_FILE: u64 = 2 * 1024 * 1024;
+
+fn code_root(root: &str) -> Result<PathBuf, String> {
+    let root = PathBuf::from(root);
+    if !root.is_absolute() {
+        return Err("The code folder must be an absolute path.".into());
+    }
+    root.canonicalize()
+        .map_err(|e| format!("Cannot open {}: {e}", root.display()))
+}
+
+fn walk_code(dir: &Path, prefix: &str, out: &mut Vec<Value>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
     };
-    Ok(json!({
-        "isSyncing": false,
-        "syncEnabled": false,
-        "unsyncedCount": unsynced,
-        "lastSyncTime": null,
-        "lastSyncResult": null
-    }))
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        if out.len() >= CODE_MAX_ENTRIES {
+            return;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(meta) = entry.metadata() else { continue };
+        let path = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        if meta.is_dir() {
+            if CODE_SKIP.contains(&name.as_str()) {
+                continue;
+            }
+            out.push(json!({ "path": path, "kind": "dir", "size": 0 }));
+            walk_code(&entry.path(), &path, out);
+        } else if meta.is_file() {
+            out.push(json!({ "path": path, "kind": "file", "size": meta.len() }));
+        }
+    }
 }
 
 #[tauri::command]
-pub fn sync_push() -> Value {
-    json!({ "success": false, "message": "Firebase sync runs in the app window" })
-}
-
-#[tauri::command]
-pub fn sync_pull() -> Value {
-    json!({ "success": false, "message": "Firebase sync runs in the app window" })
-}
-
-#[tauri::command]
-pub fn sync_test() -> Value {
-    json!({ "success": false, "message": "Firebase sync runs in the app window" })
-}
-
-#[tauri::command]
-pub async fn sync_mark_synced(state: AppStateRef<'_>, ids: Vec<String>) -> Result<Value, String> {
-    let source = require_source(&state)?;
+pub async fn code_list(root: String) -> Result<Value, String> {
     blocking(move || {
-        source
-            .query(&QueryArgs {
-                operation: "markSynced".into(),
-                ids: Some(ids),
-                ..Default::default()
-            })
-            .map_err(|e| e.to_string())
+        let root = code_root(&root)?;
+        let mut out = Vec::new();
+        walk_code(&root, "", &mut out);
+        Ok(json!(out))
     })
     .await
 }
 
-// ── dark-mode:toggle (theme is class-based in the renderer) ──
 #[tauri::command]
-pub fn dark_mode_toggle(_enabled: bool) -> Value {
-    json!({ "success": true })
-}
-
-// ── export:saveFile ──
-#[derive(Debug, Deserialize)]
-pub struct SaveFileArgs {
-    #[serde(rename = "defaultName")]
-    pub default_name: String,
-    pub content: String,
-    pub ext: String,
-}
-
-#[tauri::command]
-pub async fn export_save_file(app: AppHandle, args: SaveFileArgs) -> Result<Value, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let extension = args.ext.clone();
-    let default_name = format!("{}.{}", args.default_name, args.ext);
-    let content = args.content.clone();
-
-    let file_path = app
-        .dialog()
-        .file()
-        .set_title("Export Shipyard Data")
-        .set_file_name(&default_name)
-        .add_filter(extension.to_uppercase(), &[&extension])
-        .blocking_save_file();
-
-    match file_path {
-        Some(path) => {
-            let path_buf = PathBuf::from(path.to_string());
-            std::fs::write(&path_buf, content.as_bytes())
-                .map(|_| json!({ "success": true, "filePath": path_buf.to_string_lossy() }))
-                .map_err(|e| e.to_string())
+pub async fn code_read(root: String, path: String) -> Result<Value, String> {
+    blocking(move || {
+        let root = code_root(&root)?;
+        shipyard_core::vault::check_path(&path).map_err(|e| e.to_string())?;
+        let file = root
+            .join(&path)
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        // Symlinks may point anywhere; only follow ones that stay inside.
+        if !file.starts_with(&root) {
+            return Err("That file is outside the code folder.".into());
         }
-        None => Ok(json!({ "success": false })),
-    }
+        let meta = std::fs::metadata(&file).map_err(|e| e.to_string())?;
+        if meta.len() > CODE_MAX_FILE {
+            return Err("This file is larger than 2 MB and is not shown.".into());
+        }
+        let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+        if bytes.iter().take(8000).any(|b| *b == 0) {
+            return Err("This looks like a binary file.".into());
+        }
+        Ok(json!(String::from_utf8_lossy(&bytes)))
+    })
+    .await
 }
 
-// ── export:saveFolder ──
-#[derive(Debug, Deserialize)]
-pub struct FileEntry {
-    pub name: String,
-    pub content: String,
-    pub ext: String,
-}
+// ── Fetching a shared Google Doc as Markdown ──
+
+/// Hosts the app may fetch documents from. Kept narrow on purpose.
+const FETCH_HOSTS: &[&str] = &["docs.google.com"];
 
 #[tauri::command]
-pub async fn export_save_folder(app: AppHandle, files: Vec<FileEntry>) -> Result<Value, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let folder_path = app
-        .dialog()
-        .file()
-        .set_title("Choose Folder to Save Export Files")
-        .blocking_pick_folder();
-
-    match folder_path {
-        Some(folder) => {
-            let folder_path = PathBuf::from(folder.to_string());
-            let mut count = 0usize;
-
-            for file in &files {
-                let file_name = format!("{}.{}", file.name, file.ext);
-                // Names come from the UI; never let one escape the chosen folder.
-                if file_name.contains(['/', '\\']) || file_name.starts_with('.') {
-                    return Err(format!("invalid export file name: {file_name:?}"));
-                }
-                let file_path = folder_path.join(file_name);
-                std::fs::write(&file_path, file.content.as_bytes()).map_err(|e| e.to_string())?;
-                count += 1;
+pub async fn fetch_text(url: String) -> Result<Value, String> {
+    blocking(move || {
+        let parsed = url
+            .strip_prefix("https://")
+            .ok_or("Only https links can be fetched.")?;
+        let host = parsed.split('/').next().unwrap_or("");
+        if !FETCH_HOSTS.contains(&host) {
+            return Err(format!("Fetching from {host} is not allowed."));
+        }
+        let agent = ureq::AgentBuilder::new()
+            .timeout(std::time::Duration::from_secs(30))
+            .build();
+        let response = agent.get(&url).call().map_err(|e| match e {
+            ureq::Error::Status(401 | 403 | 404, _) => {
+                "Google refused the request. Share the doc as \"Anyone with the link\" and try again."
+                    .to_string()
             }
-
-            Ok(json!({
-                "success": true,
-                "folder": folder_path.to_string_lossy(),
-                "count": count
-            }))
+            other => other.to_string(),
+        })?;
+        let mut body = String::new();
+        response
+            .into_reader()
+            .take(10 * 1024 * 1024)
+            .read_to_string(&mut body)
+            .map_err(|e| e.to_string())?;
+        if body.trim_start().starts_with("<!DOCTYPE") || body.trim_start().starts_with("<html") {
+            return Err(
+                "Google returned a sign-in page. Share the doc as \"Anyone with the link\" and try again."
+                    .into(),
+            );
         }
-        None => Ok(json!({ "success": false })),
-    }
+        Ok(json!(body))
+    })
+    .await
 }
 
-// ── export:openItem ──
+// ── Opening things outside the app ──
+
 #[tauri::command]
 #[allow(deprecated)]
-pub fn export_open_item(app: AppHandle, target_path: String) -> Value {
+pub fn open_external(app: AppHandle, target: String) -> Result<(), String> {
     use tauri_plugin_shell::ShellExt;
-    match app.shell().open(&target_path, None) {
-        Ok(_) => json!({ "success": true }),
-        Err(e) => json!({ "success": false, "error": e.to_string() }),
+    let ok = target.starts_with("https://")
+        || target.starts_with("http://")
+        || target.starts_with("mailto:")
+        || Path::new(&target).is_absolute();
+    if !ok {
+        return Err("Only web links and absolute paths can be opened.".into());
     }
+    app.shell().open(&target, None).map_err(|e| e.to_string())
 }

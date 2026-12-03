@@ -1,20 +1,21 @@
-//! Shipyard core: folder storage, the query protocol shared by the desktop
-//! app and the network server, and the client used to open a folder that is
-//! shared from another machine.
+//! Shipyard core: the vault (a folder of Markdown and canvas files), the
+//! file protocol shared by the desktop app and the network server, and the
+//! client used to open a vault shared from another machine.
 
-pub mod record_md;
 pub mod remote;
 pub mod server;
-pub mod store;
+pub mod vault;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub use remote::RemoteClient;
 pub use server::{ServerConfig, ServerHandle};
-pub use store::FileStore;
+pub use vault::Vault;
 
 pub const DEFAULT_PORT: u16 = 7420;
+/// Version of the file protocol spoken over a LAN share.
+pub const PROTOCOL_VERSION: u32 = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -30,62 +31,74 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// One data operation. The desktop UI sends these to the app, and remote
-/// clients send the same payload to a sharing server.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct QueryArgs {
-    pub operation: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub table: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ids: Option<Vec<String>>,
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
-/// Runs a query against a local folder.
-pub fn execute(store: &FileStore, args: &QueryArgs) -> Result<Value> {
-    let table = args.table.as_deref().unwrap_or("");
-    let id = args.id.as_deref().unwrap_or("");
-    let data = args.data.clone().unwrap_or_else(|| json!({}));
+/// One file operation. The UI sends these to the app, and remote clients
+/// send the same JSON to a sharing server.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum VaultOp {
+    Info,
+    List,
+    Manifest,
+    Read { path: String },
+    ReadBinary { path: String },
+    Write { path: String, content: String },
+    WriteBinary { path: String, data: String },
+    Mkdir { path: String },
+    Rename { from: String, to: String },
+    Delete { path: String },
+}
 
-    match args.operation.as_str() {
-        "findAll" => Ok(json!(store.find_all(table)?)),
-        "findById" => Ok(store.find_by_id(table, id)?.unwrap_or(Value::Null)),
-        "create" => store.create(table, &data),
-        "update" => store.update(table, id, &data),
-        "delete" => Ok(json!(store.delete(table, id)?)),
-        "getBoardWithDetails" => Ok(store.get_board_with_details(id)?.unwrap_or(Value::Null)),
-        "getProjectsWithWorkspaces" => Ok(json!(store.get_projects_with_workspaces()?)),
-        "markSynced" => {
-            let ids = args.ids.clone().unwrap_or_default();
-            store.mark_as_synced(&ids)?;
-            Ok(json!({ "success": true, "count": ids.len() }))
-        }
-        "unsyncedCount" => Ok(json!(store.pending_sync_operations()?.len())),
-        "saveAsset" => {
-            let field = |key: &str| data.get(key).and_then(Value::as_str).unwrap_or("");
-            Ok(json!(store.save_asset(field("data"), field("ext"))?))
-        }
-        "readAsset" => Ok(store.read_asset(id)?.map_or(Value::Null, Value::String)),
-        other => Err(Error::InvalidInput(format!("unknown operation: {other}"))),
+impl VaultOp {
+    pub fn is_write(&self) -> bool {
+        matches!(
+            self,
+            VaultOp::Write { .. }
+                | VaultOp::WriteBinary { .. }
+                | VaultOp::Mkdir { .. }
+                | VaultOp::Rename { .. }
+                | VaultOp::Delete { .. }
+        )
     }
 }
 
-/// Where the app's data currently comes from.
+/// Runs an operation against a local vault.
+pub fn execute(vault: &Vault, op: &VaultOp) -> Result<Value> {
+    Ok(match op {
+        VaultOp::Info => json!({
+            "name": vault.name(),
+            "protocol": PROTOCOL_VERSION,
+        }),
+        VaultOp::List => json!(vault.list()?),
+        VaultOp::Manifest => json!(vault.manifest()?),
+        VaultOp::Read { path } => json!(vault.read(path)?),
+        VaultOp::ReadBinary { path } => json!(vault.read_binary(path)?),
+        VaultOp::Write { path, content } => json!(vault.write(path, content)?),
+        VaultOp::WriteBinary { path, data } => json!(vault.write_binary(path, data)?),
+        VaultOp::Mkdir { path } => json!(vault.mkdir(path)?),
+        VaultOp::Rename { from, to } => json!(vault.rename(from, to)?),
+        VaultOp::Delete { path } => json!(vault.delete(path)?),
+    })
+}
+
+/// Where the app's files currently come from.
 #[derive(Clone)]
 pub enum Source {
-    Local(std::sync::Arc<FileStore>),
+    Local(std::sync::Arc<Vault>),
     Remote(RemoteClient),
 }
 
 impl Source {
-    pub fn query(&self, args: &QueryArgs) -> Result<Value> {
+    pub fn call(&self, op: &VaultOp) -> Result<Value> {
         match self {
-            Source::Local(store) => execute(store, args),
-            Source::Remote(client) => client.query(args),
+            Source::Local(vault) => execute(vault, op),
+            Source::Remote(client) => client.call(op),
         }
     }
 }
@@ -105,5 +118,20 @@ pub fn local_ip() -> Option<String> {
         None
     } else {
         Some(ip.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ops_round_trip_as_json() {
+        let op: VaultOp =
+            serde_json::from_value(json!({"op": "write", "path": "a.md", "content": "x"})).unwrap();
+        assert!(op.is_write());
+        let op: VaultOp = serde_json::from_value(json!({"op": "readBinary", "path": "a.png"})).unwrap();
+        assert!(matches!(op, VaultOp::ReadBinary { .. }));
+        assert!(serde_json::from_value::<VaultOp>(json!({"op": "nuke"})).is_err());
     }
 }
