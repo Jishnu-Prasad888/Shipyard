@@ -1,140 +1,97 @@
 # Shipyard
 
-Shipyard is a diagram-first project manager that lives inside an Obsidian vault. Every project is a folder of plain files: a note that describes it, a Kanban board and a canvas map. Open the same folder in Obsidian, VS Code or any editor and everything is still there and readable.
+Project management inside your Obsidian vault. Shipyard is an Obsidian plugin
+that builds on what Obsidian already has — notes, canvas, graph, daily notes,
+the Kanban file format and the Excalidraw plugin — and adds projects, boards,
+a calendar, engineering diagrams and coding agents that work on all of it.
 
-- **Map first.** Each project opens on its canvas: tasks, notes, GitHub issues, Google Docs and sticky cards on an infinite board, connected with arrows and grouped into areas. Tick a task on the map and the board updates.
-- **Board, calendar, graph.** The same tasks show as Kanban columns and on a month or week calendar, where dragging a task to a day sets its date. The graph shows how notes link across the vault.
-- **Notes and code.** Markdown notes with `[[wiki links]]`, backlinks and properties. Read a project's code from a folder on your computer or straight from GitHub, with syntax highlighting.
-- **GitHub and Google Docs.** Connect a repository to see issues, pull requests, commits and files, and turn an issue into a task with one click. Mention `#12` or `owner/repo#12` in a task to link it. Google Docs, Sheets and Slides open in the app and can be imported as Markdown notes.
-- **Few files.** A project with 50 tasks is about four files.
+Everything is a plain file. A project is four files to start with:
 
-## What a vault looks like
-
-```text
-My vault/
-  Website relaunch/
-    Website relaunch.md    the project: description, colour, GitHub repo, links
-    Board.md               every column and task (Obsidian Kanban format)
-    Map.canvas             the diagram (Obsidian Canvas / JSON Canvas format)
-    Page templates.md      only for tasks whose notes outgrew the card
-  Notes/
-    Weekly review.md
-  .shipyard/               only created when sync is turned on
+```
+Projects/Weather Station/
+  Weather Station.md                 the project note (domain, colour, GitHub repo, links)
+  Board.md                           tasks, in the Obsidian Kanban format
+  Map.canvas                         the project map, an Obsidian canvas
+  Diagrams/Block diagram.excalidraw.md
 ```
 
-A **project** is any folder holding a note with the folder's name and `shipyard: project` in its front matter:
+## What Shipyard adds to Obsidian
 
-```markdown
----
-shipyard: project
-color: '5'
-github: acme/website
-code: /home/me/src/website
-links:
-  - title: Brand guidelines
-    url: https://docs.google.com/document/d/…/edit
----
+| Obsidian has | Shipyard adds |
+| --- | --- |
+| Folders and notes | **Projects**: a note with `shipyard: project` and a folder. A domain pack (software, frontend, backend, electrical, mechanical, embedded, data, general) sets the board columns, note sections, tag icons, diagram icons and agent advice. |
+| Canvas | **Maps**: board tasks on a canvas show live chips (column, due date, tags, a tick box). `comm:` cards talk to coding agents in place; `idea:`, `risk:`, `decision:`… cards colour themselves; “Turn into a task” and “Draw as diagram” on any card. |
+| Graph | Opened on the project note from the project page. |
+| Daily notes | A **calendar** of due tasks around them: drag tasks between days, click a day to open its daily note. |
+| Kanban file format | A **board view** for the same files (drag and drop, checklists, notes, GitHub refs). The Kanban plugin keeps working on them too. |
+| Excalidraw plugin | **Icon libraries** for electrical (resistors, MOSFETs, op-amps, ICs…), mechanical (gears, bearings, springs…), software, backend and frontend; colours; starter diagrams per domain; agents that draw with bound arrows and labels. |
 
-Rebuild the marketing site on the new design system.
-```
+The **project page** gathers it all in tabs: Overview, Board, Calendar, Map,
+Diagrams, Notes, Code (a local folder or the GitHub repository, rendered with
+Obsidian's code highlighting) and GitHub (issues, pull requests, commits —
+“Add as task” and “Ask agent” on each).
 
-A **board** is a Markdown file in the [Obsidian Kanban](https://github.com/mgmeyers/obsidian-kanban) plugin's format. Columns are headings and cards are checklist items. Subtasks and short notes are indented under their card:
+Google Docs, Sheets and Slides can be linked to a project or imported as
+Markdown notes.
 
-```markdown
----
+## Agents (from Agent Canvas)
 
-kanban-plugin: board
+Shipyard includes everything the Agent Canvas plugin did and uses that
+workflow across the plugin:
 
----
+- **On a map**: write a card starting with `comm:`, connect it to cards or
+  notes for context and press ✉ (or Ctrl/Cmd+Enter). The agent answers in the
+  card, or in a thread note when you prefer longer replies.
+- **Anywhere else**: “Ask agent” on a task, a project, a code file, a GitHub
+  issue or any file. The conversation is a note; if the project has a map,
+  it appears there next to what it is about.
+- **Tools**: a local MCP server (127.0.0.1, token-protected) gives agents
+  `project_*`, `board_read`, `task_add`, `task_update`, `tasks_due`,
+  `canvas_*`, `diagram_icons`, `diagram_create`, `diagram_read`,
+  `diagram_add`, `note_write`, `decision_record` and `thread_*` tools.
+- **Access**: per project or map, choose the code folder, extra folders and
+  permission (read only, plan, edit, full).
 
-## In progress
+Claude Code, Codex and Gemini are set up by default; any command-line agent
+can be added in settings. “Copy MCP setup command” connects agents you start
+yourself in a terminal.
 
-- [ ] Homepage design review #design @{2026-12-05} ^design1
-	- [x] Hero options
-	- [ ] Footer
-- [ ] Build page templates @{2026-12-09} [[Page templates]]
+If you used Agent Canvas, Shipyard brings over its settings and conversations
+the first time it starts. Turn Agent Canvas off afterwards (both use the same
+MCP port).
 
-## Done
+## Install
 
-**Complete**
-- [x] Kick-off with marketing
-```
+Shipyard is desktop only (it runs agents and reads code folders).
 
-- Due dates are written `@{YYYY-MM-DD}` (`📅 YYYY-MM-DD` and `due:: YYYY-MM-DD` are read too), times `@@{HH:mm}`, tags `#tag`.
-- When a card's notes grow past a few lines, Shipyard moves them into a note next to the board and links it from the card (`[[Page templates]]`). Everything else stays in the one board file.
-- A `^block-id` is added to a card only when it is placed on a canvas, so the canvas can point to it.
-- Checklist lines with a date in any note (`- [ ] Call the bank 📅 2026-12-05`) show on the calendar.
+1. `npm install && npm run build`
+2. Copy `main.js`, `manifest.json` and `styles.css` into
+   `<vault>/.obsidian/plugins/shipyard/`.
+3. Enable **Shipyard** in Settings → Community plugins. For diagrams, also
+   install **Excalidraw**.
+4. Run **Shipyard: New project** or click the ship in the ribbon.
 
-A **map** is a `.canvas` file in the open [JSON Canvas](https://jsoncanvas.org) format, so it opens in Obsidian Canvas. Tasks on a map are file nodes pointing at their card (`Board.md#^design1`).
+## Commands
 
-Lines Shipyard doesn't understand are kept as they are. Settings per device (theme, GitHub token, sync details) are stored in the app's config folder, not in the vault.
-
-## Using it
-
-| | |
-|---|---|
-| Search files, tasks and commands | `Ctrl K` |
-| Open a file | `Ctrl P` |
-| New note | `Ctrl N` |
-| Switch a note between writing and reading | `Ctrl E` |
-| Back / forward | `Alt ←` / `Alt →`, or the mouse side buttons |
-| Close tab | `Ctrl W` |
-| Canvas: new card | double-click empty space |
-| Canvas: connect | drag from the dot on a card's edge; drop on empty space to make a connected card |
-| Canvas: pan / zoom | drag empty space or scroll / `Ctrl` + scroll |
-| Canvas: select several | `Shift`-drag, or `Shift`-click |
-| Canvas: undo, redo, duplicate | `Ctrl Z`, `Ctrl Shift Z`, `Ctrl D` |
-
-The default look is **Pebbles**, taken from the [Pebbles](https://github.com/Jishnu-Prasad888/Pebbles) Obsidian theme: forest green with frosted-glass panes. Pick a picture from your vault to show behind the glass in **Settings › Look**, or switch to Harbor light/dark, Blueprint, Riso or Dusk.
-
-Drag a file from the sidebar or a card from a board onto a canvas to place it there. Paste a link onto a canvas to add it as a link card.
-
-## Sync and sharing
-
-The vault is just files, so git, Obsidian Sync or Syncthing work. Shipyard also has three built-in options (**Settings**):
-
-- **Shipyard server**: the Go server in [`server/`](server/) keeps a change feed per vault in PostgreSQL, with Redis (optional) caching each vault's latest change. Set `DATABASE_URL`, `SHIPYARD_TOKEN` and optionally `REDIS_ADDR`, then enter its address and token in Settings.
-- **Firebase**: enter a Firebase web app's config. Files are stored in Firestore under `shipyard_vaults/<vault id>/files`; files over 700 KB are skipped. Lock the collection down with security rules before using it for real data.
-- **Share on your network**: lets Shipyard on another computer open this vault by IP address (`Settings › Share on your network`, or `shipyard-serve <folder> --token …` on a headless machine). It uses plain HTTP with a token; use it on trusted networks or over a VPN.
-
-Server and Firebase sync work file by file. Devices with the same **vault ID** (shown in Settings) sync together: on a second device, open an empty folder and paste the first device's ID. When the same file changed on two devices, the local copy stays and the other version is saved beside it as `Name (conflict 2026-12-03 1712).md`, so nothing is lost. Deleted files go to the vault's `.trash` folder.
-
-Folders from Shipyard 1.x (one file per record under `projects/`, `tasks/`, `columns/`…) are not read by this version.
+New project · Open Shipyard · Open project… · Add a task… · Open calendar ·
+Open project map · Open project graph · Switch between board and Markdown ·
+New Excalidraw diagram · Insert icon into diagram · Colour selected diagram
+elements · Draw this map as a diagram · Turn the selected map card into a task ·
+Ask an agent… · Send message to agent (Ctrl/Cmd+Enter) · Agent access for this
+map or project · Apply semantic colours · Insert colour legend · Link or import
+a Google Doc · Copy MCP setup command.
 
 ## Development
 
-Requirements: Node.js 20+, a stable Rust toolchain and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. Go 1.22+ for the sync server.
-
-```bash
-npm install
-npm run dev              # the desktop app
-npm run dev:renderer     # the interface alone in a browser, with an example vault in memory
 ```
-
-Checks:
-
-```bash
-npm run typecheck
-npm test
+npm run dev        # rebuild main.js on change
+npm run build      # typecheck and production build
+npm test           # vitest: board, task, canvas, diagram, chat and import tests
 npm run lint
-npm run test:rust
-(cd server && go test ./...)
-npm run build            # desktop app for this platform
-npm run build:serve      # the headless share server: src-tauri/target/release/shipyard-serve
 ```
 
-Layout:
-
-```text
-src/app/
-  lib/          vault format: front matter, Kanban boards, canvas, links, tasks, index
-  sync/         file sync engine with Firebase and server transports
-  store/        vault and interface state
-  views/        canvas, board, calendar, graph, notes, code, GitHub, settings
-  components/   shell, sidebar, palette, editor, dialogs
-  bridge/       calls into the desktop app (and an in-memory vault for the browser)
-src-tauri/      desktop app (Tauri 2): vault access, file watching, LAN sharing
-src-tauri/core/ vault storage and the share protocol, also used by shipyard-serve
-server/         Go sync server
-skills/         a skill that lets AI agents read and edit Shipyard vaults
-```
+Source layout: `src/model` (file formats and vault index), `src/agent`
+(threads, MCP server, canvas badges), `src/excalidraw` (icons, diagram
+builder, starters), `src/views` (home, project, board, calendar),
+`src/modals`. The `skills/shipyard` folder is an agent skill describing the
+file formats.

@@ -7,7 +7,9 @@
 ```markdown
 ---
 shipyard: project
-color: '5'                 # '1'–'6' (red, orange, yellow, green, blue, purple) or '#rrggbb'
+domain: electrical         # general, software, frontend, backend, electrical, mechanical, embedded, data
+color: '5'                 # '1'–'6' (red, orange, yellow, green, cyan, purple) or '#rrggbb'
+icon: circuit-board        # a Lucide icon name
 github: owner/repo         # optional
 code: /abs/path/to/code    # optional, a code folder on the user's computer
 links:                     # optional
@@ -110,25 +112,52 @@ kanban-plugin: board
 - Groups contain the nodes that lie fully inside them.
 - Keep fields you don't recognise.
 
+## Excalidraw diagram
+
+`<Project>/Diagrams/<Name>.excalidraw.md`, in the Obsidian Excalidraw plugin's
+format: front matter `excalidraw-plugin: parsed`, a `## Text Elements`
+section listing every label as `Label ^elementId`, then the scene JSON in a
+`## Drawing` block (```` ```json ```` or ```` ```compressed-json ```` holding
+LZ-string base64). Prefer the `diagram_*` MCP tools: they bind arrows to
+shapes, group icons and keep the text section in step. Shipyard icons are a
+group whose transparent hit box has `customData.shipyardIcon` (the icon id)
+and whose caption has `customData.shipyardLabel`.
+
+## Threads and decisions
+
+- Thread notes (`Shipyard/Threads/<Project>/<slug>.md`): front matter
+  `shipyard: thread`, `agent`, `status` (`waiting-user`, `agent-working`,
+  `resolved`, `error`), and either `canvas` + `node` (a card on a map) or
+  `about` (a task `Board.md#^id`, a note path or a URL). Messages are
+  `> [!you]` and `> [!agent]` callouts; the user writes below the last one.
+- Decisions (`<Project>/Decisions/<slug>.md`): front matter
+  `shipyard: decision`, then Context, Options considered, Decision, Rationale,
+  Consequences.
+- Older vaults may use `agent-canvas:` instead of `shipyard:`; read both.
+
 ## New project template
+
+Shipyard's “New project” command makes these four files:
 
 `<Name>/<Name>.md`:
 
 ```markdown
 ---
 shipyard: project
+domain: software
 color: '5'
+icon: code-2
+links: []
 ---
+# <Name>
 
-What is this project for?
+## Goal
 ```
 
-`<Name>/Board.md`: the board example above with columns `To do`, `Doing`,
-`Done` (the last marked `**Complete**`) and no cards.
+`<Name>/Board.md`: the board example above with the domain's columns (the
+last marked `**Complete**`).
 
-`<Name>/Map.canvas`: `{"nodes": [], "edges": []}`.
+`<Name>/Map.canvas`: the project note and the board as file cards.
 
-## Sync state
-
-`.shipyard/vault.json` (vault id) and `.shipyard/sync.json` (what was last
-synced) exist only when sync is on. Never edit them.
+`<Name>/Diagrams/<Starter>.excalidraw.md`: a first diagram for the domain
+(only when the Excalidraw plugin is on).

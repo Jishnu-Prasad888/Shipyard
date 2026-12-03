@@ -1,58 +1,67 @@
 ---
 name: shipyard
-description: Read and edit Shipyard projects, Kanban boards, tasks, canvases and notes in an Obsidian vault (the diagram-first Markdown project manager). Use when the user asks to look at, plan, create, update, move, triage or report on their Shipyard projects, boards or tasks, e.g. "what's overdue", "add these tasks to the Website board", "move X to Done", "put the plan on the map", "write up the status of project Y".
+description: Read and edit Shipyard projects, Kanban boards, tasks, maps (Obsidian canvases), Excalidraw diagrams and notes in an Obsidian vault. Use when the user asks to look at, plan, create, update, move, triage, draw or report on their Shipyard projects, boards, tasks or diagrams, e.g. "what's overdue", "add these tasks to the Website board", "move X to Done", "put the plan on the map", "draw the power tree", "write up the status of project Y".
 ---
 
 # Shipyard
 
-Shipyard keeps everything as plain files in a vault folder (often an Obsidian
-vault). There is no database and no CLI: read and edit the files directly.
-The desktop app watches the folder and shows changes immediately.
+Shipyard is an Obsidian plugin. Everything it shows is a plain file in the
+vault; there is no database.
 
 ```
 <vault>/
-  <Project>/
-    <Project>.md     the project (front matter: shipyard: project)
-    Board.md         columns and tasks (Obsidian Kanban format)
-    Map.canvas       the diagram (JSON Canvas format)
-    <Task note>.md   only for tasks whose notes outgrew the card
+  <Projects folder>/<Project>/
+    <Project>.md          the project (front matter: shipyard: project, domain, color, icon, github, code)
+    Board.md              columns and tasks (Obsidian Kanban format)
+    Map.canvas            the project map (JSON Canvas)
+    Diagrams/*.excalidraw.md   Excalidraw drawings
+    Notes/, Decisions/, Docs/  notes, decision records, imported Google Docs
+  Shipyard/Threads/…      conversations with agents
 ```
 
+## Use the MCP tools when Obsidian is open
+
+When the `shipyard` MCP server is available (Obsidian running with the plugin),
+use its tools instead of editing files: they change open canvases and
+drawings without clobbering the user's edits. Call `canvas_guide` first (pass
+`project` for domain advice). Main tools:
+
+- `project_list`, `project_read`, `board_read`, `tasks_due`
+- `task_add` (with `canvas` to also place it on the map), `task_update`
+- `canvas_read`, `canvas_add`, `canvas_update`, `canvas_add_plan`, `canvas_focus`
+- `diagram_icons`, `diagram_create`, `diagram_read`, `diagram_add` — Excalidraw
+  diagrams with domain icons (resistor, mosfet, gear, bearing, database,
+  queue, browser, …), colours and labelled arrows
+- `note_write`, `decision_record`, `thread_reply`
+
+## Editing files directly
+
 Read `references/format.md` before writing anything: it has the exact syntax
-for boards, task lines and canvases, and the rules that keep files readable by
-both Shipyard and Obsidian.
-
-## Finding things
-
-- Projects: folders containing `<folder name>.md` whose front matter has
-  `shipyard: project`. Find them with
-  `grep -rl --include='*.md' '^shipyard: project' <vault>`.
-- Boards: `.md` files whose front matter contains `kanban-plugin:`.
-- Tasks: checklist lines (`- [ ] …`) directly under a `## Column` heading in a
-  board. Indented lines under a task are its subtasks and short notes.
-- Dates: `@{YYYY-MM-DD}` on a task line (also `📅 YYYY-MM-DD`). Overdue means
-  the date is before today and the task is unticked and not in a column marked
-  `**Complete**`.
-- Dated checklist lines in ordinary notes also count as tasks.
-- Skip `.obsidian/`, `.shipyard/`, `.trash/` and `.git/`.
-
-## Changing things
+for boards, task lines, canvases, diagrams and threads.
 
 1. Read the whole file first; change only the lines you mean to.
 2. Keep the board's front matter, `**Complete**` markers, the `***` archive
    section and the `%% kanban:settings %%` block exactly as they are.
 3. Moving a task = cutting its line **and its indented lines** and pasting
    them under another heading. Moving into a `**Complete**` column ticks it.
-4. Never remove a trailing `^block-id` from a task: canvases point at it.
-5. New project: create the folder, `<Name>/<Name>.md` with
-   `shipyard: project`, `Board.md` and `Map.canvas` (templates in
-   `references/format.md`).
-6. Write files whole (read, edit in memory, write back) rather than appending,
-   and keep UTF-8 with `\n` line endings.
+4. Never remove a trailing `^block-id` from a task: maps point at it.
+5. Write files whole and keep UTF-8 with `\n` line endings.
+6. Prefer `diagram_create`/`diagram_add` over hand-writing Excalidraw JSON.
+
+## Finding things without the tools
+
+- Projects: `grep -rl --include='*.md' '^shipyard: project' <vault>`.
+- Boards: `.md` files whose front matter contains `kanban-plugin:`.
+- Tasks: checklist lines under a `## Column` heading in a board. Dates are
+  `@{YYYY-MM-DD}` (also `📅 YYYY-MM-DD`). Overdue = date before today, unticked
+  and not in a `**Complete**` column. Dated checklist lines in other notes
+  also count.
+- Skip `.obsidian/`, `.trash/` and `.git/`.
 
 ## Reporting
 
-When summarising a project, read its `<Project>.md` (description, GitHub repo,
-links), its boards (counts per column, overdue and upcoming dates) and the
-canvas text cards for the plan. Name tasks by their title without the
-`#tags`, `@{dates}` and `^ids`.
+Read the project note, its boards (counts per column, overdue and upcoming
+dates), the map's text cards and decision records. Name tasks by their title
+without `#tags`, `@{dates}` and `^ids`. Use the domain's units and words
+(volts and tolerances for electrical, loads for mechanical, endpoints for
+backend).
