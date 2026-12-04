@@ -1,0 +1,10 @@
+{
+  "id": "shipyard",
+  "name": "Shipyard",
+  "version": "3.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "Project management in your vault: projects, Kanban boards, calendar, Excalidraw diagrams with engineering icons, GitHub and coding agents that work on your canvases.",
+  "author": "Jishnu Prasad",
+  "authorUrl": "https://github.com/Jishnu-Prasad888",
+  "isDesktopOnly": true
+}
