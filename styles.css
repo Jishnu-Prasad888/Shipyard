@@ -396,3 +396,17 @@ body {
 .sy-gh-body a { color: var(--text-normal); text-decoration: none; font-weight: 500; }
 .sy-gh-body a:hover { color: var(--text-accent); text-decoration: underline; }
 .sy-gh-body a.external-link { background-image: none; padding-right: 0; }
+
+/* ── Permission levels (```shipyard-permissions blocks) ── */
+.sy-perms { border: 1px solid var(--sy-line); border-radius: var(--sy-radius); padding: 8px 12px 12px; margin: 8px 0; }
+.sy-perms-bar { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.sy-perms-rings { display: flex; justify-content: center; }
+.sy-perms-rings svg { width: 100%; max-width: 560px; height: auto; color: var(--text-normal); }
+.sy-perms-rings circle.sy-ring { cursor: pointer; transition: fill-opacity 120ms ease; }
+.sy-perms-rings circle.sy-ring:hover { fill-opacity: 0.2; }
+.sy-perms-rings circle.sy-ring.is-selected { fill-opacity: 0.28; stroke-width: 5; }
+.sy-perms-warn { font-size: var(--font-ui-smaller); color: var(--text-warning); margin-bottom: 4px; }
+.sy-perms-hint { text-align: center; }
+.sy-perms-detail { margin-top: 8px; }
+.sy-perms-detail ul { margin: 0; }
+.sy-perms-table table { width: 100%; }

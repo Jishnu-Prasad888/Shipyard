@@ -32,6 +32,8 @@ drawings without clobbering the user's edits. Call `canvas_guide` first (pass
 - `diagram_icons`, `diagram_create`, `diagram_read`, `diagram_add` — Excalidraw
   diagrams with domain icons (resistor, mosfet, gear, bearing, database,
   queue, browser, …), colours and labelled arrows
+- `permissions_diagram` — roles that contain each other as nested rings
+  (see the permission-levels skill)
 - `note_write`, `decision_record`, `thread_reply`
 
 ## Editing files directly

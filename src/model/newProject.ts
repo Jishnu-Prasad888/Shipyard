@@ -12,6 +12,7 @@ import { canvasId, serializeCanvas, type CanvasData } from './canvas'
 import { newBoard, serializeBoard } from './kanban'
 import { normalizeRepo } from './github'
 import { iso } from './dates'
+import { BLOCK_LANG, EXAMPLE } from '../permissions/levels'
 
 export interface NewProject {
   name: string
@@ -57,7 +58,15 @@ export async function createProject(
     `created: ${iso(new Date())}`,
     '---'
   ].join('\n')
-  const body = [`# ${name}`, '', ...d.sections.flatMap((s) => [`## ${s}`, '', ''])].join('\n')
+  const body = [
+    `# ${name}`,
+    '',
+    ...d.sections.flatMap((s) =>
+      s === 'Roles and permissions'
+        ? [`## ${s}`, '', '```' + BLOCK_LANG, EXAMPLE, '```', '']
+        : [`## ${s}`, '', '']
+    )
+  ].join('\n')
   const note = await app.vault.create(`${folder}/${name}.md`, `${fm}\n${body}`)
 
   const b = newBoard(d.lanes)

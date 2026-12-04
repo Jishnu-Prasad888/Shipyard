@@ -89,7 +89,7 @@ export interface Style {
   fontFamily?: number
 }
 
-function base(type: string, x: number, y: number, w: number, h: number, s: Style = {}): El {
+export function base(type: string, x: number, y: number, w: number, h: number, s: Style = {}): El {
   return {
     id: elId(),
     type,

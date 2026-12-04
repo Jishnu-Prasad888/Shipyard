@@ -34,6 +34,14 @@ import type { Project } from '../model/projects'
 import { buildBody, bodyNotes, parseTask, setDue, setTags, setTitle, subtasks } from '../model/task'
 import { addTask, editBoard, findCard, moveTask, projectBoard } from '../model/taskOps'
 import { MCP_NAME } from '../settings'
+import {
+  BLOCK_LANG,
+  checkSpec,
+  permissionsTable,
+  serializePermissions,
+  type PermissionSpec
+} from '../permissions/levels'
+import { ringsDrawing } from '../permissions/excalidraw'
 import { focusNode, mutateCanvas, readCanvas } from './liveCanvas'
 import { canvasGuide, domainGuide } from './prompt'
 import { stamp } from './threadFormat'
@@ -1114,6 +1122,87 @@ export class McpServer {
           let out = `created ${file.path}; refs ${JSON.stringify(refs)}`
           if (a.canvas)
             out += `; card ${await this.placeFile(a.canvas, file, { near: a.near, linkFrom: a.link_from, edgeLabel: 'diagram' })}`
+          return out
+        }
+      },
+      {
+        name: 'permissions_diagram',
+        description:
+          'Draw permission levels as nested rings in Excalidraw (viewer inside user inside admin…): each level has everything the inner levels have plus its own permissions. List levels innermost (least access) first. Also writes them as a ```shipyard-permissions block into a note if `note` is given, which renders as rings and a who-can-do-what table.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            levels: {
+              type: 'array',
+              description: 'Innermost (least access) first',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  permissions: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description: 'Only what this level adds'
+                  },
+                  color: {
+                    type: 'string',
+                    description: 'green, blue, purple, orange, red, cyan, yellow, black or #hex'
+                  }
+                },
+                required: ['name']
+              }
+            },
+            project: { type: 'string' },
+            folder: { type: 'string' },
+            note: {
+              type: 'string',
+              description: 'Note to append the levels block to (created if missing)'
+            },
+            canvas: { type: 'string' },
+            near: { type: 'string' },
+            link_from: { type: 'array', items: { type: 'string' } }
+          },
+          required: ['levels']
+        },
+        handler: async (a) => {
+          const spec: PermissionSpec = {
+            title: a.title,
+            levels: (a.levels ?? []).map((l: any) => ({
+              name: String(l.name),
+              permissions: (l.permissions ?? []).map(String),
+              ...(l.color ? { color: l.color } : {})
+            }))
+          }
+          const warnings = checkSpec(spec)
+          const project = a.project
+            ? this.project(a.project)
+            : a.canvas
+              ? idx().projectOf(this.canvasFile(a.canvas).path)
+              : undefined
+          const folder = a.folder
+            ? this.toVaultPath(a.folder)
+            : project?.folder
+              ? `${project.folder}/Diagrams`
+              : 'Diagrams'
+          await this.plugin.threads.ensureFolder(folder)
+          const name =
+            (a.title ?? 'Permission levels').replace(/[\\/:*?"<>|#^[\]]/g, '').trim() ||
+            'Permission levels'
+          let path = normalizePath(`${folder}/${name}.excalidraw.md`)
+          for (let i = 2; this.app.vault.getAbstractFileByPath(path); i++)
+            path = normalizePath(`${folder}/${name} ${i}.excalidraw.md`)
+          const file = await this.app.vault.create(path, ringsDrawing(spec))
+          let out = `created ${file.path}`
+          if (a.note) {
+            const block = '```' + BLOCK_LANG + '\n' + serializePermissions(spec) + '\n```\n'
+            const f = await this.writeNote(a.note, block, 'append')
+            out += `; levels block in ${f.path}`
+          }
+          if (a.canvas)
+            out += `; card ${await this.placeFile(a.canvas, file, { near: a.near, linkFrom: a.link_from, edgeLabel: 'permissions' })}`
+          out += '\n' + permissionsTable(spec)
+          if (warnings.length) out += `\nCheck: ${warnings.join(' ')}`
           return out
         }
       },

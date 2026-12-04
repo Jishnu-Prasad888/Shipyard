@@ -157,3 +157,14 @@ export async function insertIconIntoView(app: App, file: TFile, node: Node): Pro
   await addToDiagram(app, file, [node], [])
   return true
 }
+
+/**
+ * Opens a drawing in the Excalidraw view. A file opened right after it was
+ * created isn't indexed yet, so Obsidian would otherwise show it as Markdown.
+ */
+export async function openDrawing(app: App, file: TFile, where: 'tab' | 'same' = 'tab') {
+  const leaf = app.workspace.getLeaf(where === 'tab' ? 'tab' : false)
+  if (excalidrawInstalled(app))
+    await leaf.setViewState({ type: 'excalidraw', state: { file: file.path }, active: true })
+  else await leaf.openFile(file)
+}

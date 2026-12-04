@@ -123,6 +123,21 @@ shapes, group icons and keep the text section in step. Shipyard icons are a
 group whose transparent hit box has `customData.shipyardIcon` (the icon id)
 and whose caption has `customData.shipyardLabel`.
 
+## Permission levels
+
+A fenced block with the language `shipyard-permissions` renders as nested
+rings. One level per line, innermost (least access) first; each level lists
+only what it adds; `- item` lines add to the level above; `(colour)` after a
+name sets its colour; `order: outside-in` reverses the order.
+
+```
+title: Who can do what
+viewer: see projects, see boards
+user (blue): create and edit tasks
+- comment
+admin: manage members
+```
+
 ## Threads and decisions
 
 - Thread notes (`Shipyard/Threads/<Project>/<slug>.md`): front matter

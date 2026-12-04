@@ -33,7 +33,20 @@ const context = await esbuild.context({
   minify: prod
 })
 
+// The permission-levels skill ships a stand-alone script built from the same code.
+const skill = {
+  entryPoints: ['src/permissions/cli.ts'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node18',
+  banner: { js: '#!/usr/bin/env node\n// Built from https://github.com/Jishnu-Prasad888/Shipyard (src/permissions). Do not edit; run npm run build.' },
+  outfile: 'skills/permission-levels/scripts/permission_rings.mjs',
+  logLevel: 'info'
+}
+
 if (prod) {
+  await esbuild.build(skill)
   await context.rebuild()
   process.exit(0)
 } else {

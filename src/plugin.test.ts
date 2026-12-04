@@ -148,3 +148,49 @@ describe('domains', () => {
     expect(tagIcon('api', 'general')).toBe('plug')
   })
 })
+
+describe('permission levels', () => {
+  it('parses levels innermost first, with lists, colours and outside-in order', async () => {
+    const { parsePermissions, cumulative, checkSpec, permissionsTable, serializePermissions } =
+      await import('./permissions/levels')
+    const s = parsePermissions(
+      '# Roles\nviewer: read\nuser (orange): write\n- comment\nadmin: manage users'
+    )
+    expect(s.title).toBe('Roles')
+    expect(s.levels.map((l) => l.name)).toEqual(['viewer', 'user', 'admin'])
+    expect(s.levels[1]).toEqual({
+      name: 'user',
+      permissions: ['write', 'comment'],
+      color: 'orange'
+    })
+    expect(cumulative(s)[2].inherited).toEqual(['read', 'write', 'comment'])
+    expect(checkSpec(s)).toEqual([])
+    expect(permissionsTable(s).split('\n')[2]).toBe('| read | ✓ | ✓ | ✓ |')
+    expect(parsePermissions(serializePermissions(s))).toEqual(s)
+    const rev = parsePermissions('order: outside-in\nadmin: a\nuser: u\nviewer: v')
+    expect(rev.levels.map((l) => l.name)).toEqual(['viewer', 'user', 'admin'])
+    expect(checkSpec(parsePermissions('viewer: read\nadmin: read'))[0]).toMatch(
+      /already given to viewer/
+    )
+  })
+
+  it('draws nested rings that grow outwards and fit their labels', async () => {
+    const { parsePermissions, layoutRings, ringsSvg } = await import('./permissions/levels')
+    const { ringsElements } = await import('./permissions/excalidraw')
+    const s = parsePermissions(
+      'viewer: read projects\nuser: create and edit tasks, comment\nadmin: manage members, delete projects'
+    )
+    const L = layoutRings(s)
+    const radii = L.rings.map((r) => r.r).reverse()
+    expect(radii[0]).toBeLessThan(radii[1])
+    expect(radii[1]).toBeLessThan(radii[2])
+    expect(ringsSvg(s).match(/<circle/g)).toHaveLength(3)
+    const els = ringsElements(s)
+    expect(els.filter((e) => e.type === 'ellipse').map((e) => e.customData.shipyardLevel)).toEqual([
+      'admin',
+      'user',
+      'viewer'
+    ])
+    expect(els.some((e) => e.type === 'text' && e.text === 'manage members')).toBe(true)
+  })
+})

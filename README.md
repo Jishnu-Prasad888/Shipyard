@@ -26,6 +26,19 @@ Projects/Weather Station/
 | Kanban file format | A **board view** for the same files (drag and drop, checklists, notes, GitHub refs). The Kanban plugin keeps working on them too. |
 | Excalidraw plugin | **Icon libraries** for electrical (resistors, MOSFETs, op-amps, ICs…), mechanical (gears, bearings, springs…), software, backend and frontend; colours; starter diagrams per domain; agents that draw with bound arrows and labels. |
 
+**Permission levels**: a ```` ```shipyard-permissions ```` block in any note
+draws roles that contain each other (viewer inside user inside admin) as
+nested rings. Click a ring to see everything that level can do, switch to a
+who-can-do-what table, save it as SVG or draw it in Excalidraw. Software,
+frontend and backend projects start with one in their project note.
+
+```shipyard-permissions
+title: Who can do what
+viewer: see projects, see boards
+user: create and edit tasks, comment
+admin: manage members, delete projects, change billing
+```
+
 The **project page** gathers it all in tabs: Overview, Board, Calendar, Map,
 Diagrams, Notes, Code (a local folder or the GitHub repository, rendered with
 Obsidian's code highlighting) and GitHub (issues, pull requests, commits —
@@ -47,7 +60,7 @@ workflow across the plugin:
   it appears there next to what it is about.
 - **Tools**: a local MCP server (127.0.0.1, token-protected) gives agents
   `project_*`, `board_read`, `task_add`, `task_update`, `tasks_due`,
-  `canvas_*`, `diagram_icons`, `diagram_create`, `diagram_read`,
+  `canvas_*`, `permissions_diagram`, `diagram_icons`, `diagram_create`, `diagram_read`,
   `diagram_add`, `note_write`, `decision_record` and `thread_*` tools.
 - **Access**: per project or map, choose the code folder, extra folders and
   permission (read only, plan, edit, full).
@@ -59,6 +72,25 @@ yourself in a terminal.
 If you used Agent Canvas, Shipyard brings over its settings and conversations
 the first time it starts. Turn Agent Canvas off afterwards (both use the same
 MCP port).
+
+## Skills for coding agents
+
+`skills/` holds two agent skills in the open Agent Skills format:
+
+- `shipyard` — how to read and change projects, boards, maps and diagrams.
+- `permission-levels` — find roles in a codebase, check that they really
+  nest, and draw them as rings (SVG, Excalidraw, Obsidian Excalidraw) or a
+  table. It ships a dependency-free Node script, so it works without Obsidian.
+
+```
+sh skills/install.sh            # Claude Code (~/.claude/skills) and Codex/Gemini CLI (~/.agents/skills)
+sh skills/install.sh --gemini   # also ~/.gemini/skills
+sh skills/install.sh --project ~/code/my-app   # into one repository instead
+sh skills/install.sh --link     # symlink, so git pull keeps them current
+```
+
+On Windows, copy each folder in `skills/` into `%USERPROFILE%\.claude\skills`
+and `%USERPROFILE%\.agents\skills`.
 
 ## Install
 
@@ -75,7 +107,8 @@ Shipyard is desktop only (it runs agents and reads code folders).
 
 New project · Open Shipyard · Open project… · Add a task… · Open calendar ·
 Open project map · Open project graph · Switch between board and Markdown ·
-New Excalidraw diagram · Insert icon into diagram · Colour selected diagram
+Insert permission levels · Draw the permission levels in this note as a
+diagram · New Excalidraw diagram · Insert icon into diagram · Colour selected diagram
 elements · Draw this map as a diagram · Turn the selected map card into a task ·
 Ask an agent… · Send message to agent (Ctrl/Cmd+Enter) · Agent access for this
 map or project · Apply semantic colours · Insert colour legend · Link or import

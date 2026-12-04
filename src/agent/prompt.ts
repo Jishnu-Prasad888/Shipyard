@@ -34,6 +34,7 @@ Projects and tasks:
 - task_update: change a card's title, column, due date, tags, done state, checklist or notes.
 - tasks_due: open tasks due in a date range, across the vault or one project.
 Diagrams (Excalidraw):
+- permissions_diagram: draw roles/permission levels as nested rings (viewer inside user inside admin), innermost first; optional note gets a shipyard-permissions code block that renders rings and a who-can-do-what table.
 - diagram_icons: list icon ids by library (${LIBRARIES.map((l) => l.id).join(', ')}).
 - diagram_create: draw a new Excalidraw diagram from nodes (icon or shape, label, colour) and labelled edges,
   saved next to the project and optionally placed on a canvas.
@@ -56,6 +57,7 @@ Projects have a domain (${DOMAINS.map((d) => d.id).join(', ')}). Use the domain'
 - Keep cards short (a title line in **bold** plus a few bullets). Put long content in notes and link them.
 - Connect every new card to something: what it answers, implements, blocks or depends on.
 - Prefer a diagram (diagram_create) for circuits, mechanisms, architectures and flows; prefer tasks for work.
+- For roles that include each other (each level can do everything the one inside it can), use permissions_diagram. If roles do not nest, say so and use a table instead.
 - Prefer updating existing cards and tasks over piling up duplicates.
 - Cards starting with "comm:" are the user's messages to an agent; leave them alone.`
 }

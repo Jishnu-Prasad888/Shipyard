@@ -53,9 +53,12 @@ import {
   colorSelection,
   createDiagram,
   excalidrawInstalled,
-  insertIconIntoView
+  insertIconIntoView,
+  openDrawing
 } from './excalidraw/ops'
 import { STARTERS } from './excalidraw/starters'
+import { BLOCK_LANG, EXAMPLE, parsePermissions } from './permissions/levels'
+import { drawPermissions, registerPermissionsBlock } from './permissions/view'
 import {
   EDGE_KINDS,
   KINDS,
@@ -152,6 +155,7 @@ export default class ShipyardPlugin extends Plugin {
     this.registerCommands()
     this.registerMenus()
     this.registerPostProcessors()
+    registerPermissionsBlock(this, BLOCK_LANG)
     this.registerEditorExtension(
       Prec.highest(keymap.of([{ key: 'Mod-Enter', run: (v) => this.trySendAt(v.contentDOM) }]))
     )
@@ -547,7 +551,7 @@ export default class ShipyardPlugin extends Plugin {
       useStarter ? starter.edges : [],
       starter.layout
     )
-    await this.app.workspace.getLeaf('tab').openFile(file)
+    await openDrawing(this.app, file)
   }
 
   pickIcon(p?: Project) {
@@ -567,7 +571,7 @@ export default class ShipyardPlugin extends Plugin {
           : []
         if (list[0]) {
           await addToDiagram(this.app, list[0], [node], [])
-          await this.app.workspace.getLeaf('tab').openFile(list[0])
+          await openDrawing(this.app, list[0])
         } else {
           const folder = project?.folder ? `${project.folder}/Diagrams` : 'Diagrams'
           const { file } = await createDiagram(
@@ -577,7 +581,7 @@ export default class ShipyardPlugin extends Plugin {
             [node],
             []
           )
-          await this.app.workspace.getLeaf('tab').openFile(file)
+          await openDrawing(this.app, file)
         }
       },
       project?.domain
@@ -623,7 +627,7 @@ export default class ShipyardPlugin extends Plugin {
       const r = addItems(data, [{ ref: 'd', type: 'file', file: out.path, near: anchor }])
       return r.ids.d
     })
-    await this.app.workspace.getLeaf('tab').openFile(out)
+    await openDrawing(this.app, out)
   }
 
   /** Turns a text card on a canvas into a board task, shown in its place. */
@@ -792,6 +796,31 @@ export default class ShipyardPlugin extends Plugin {
       checkCallback: (checking) => {
         if (!activeDrawing(this)) return false
         if (!checking) this.colourMenu()
+        return true
+      }
+    })
+    this.addCommand({
+      id: 'insert-permission-levels',
+      name: 'Insert permission levels (nested rings)',
+      editorCallback: (editor) => {
+        editor.replaceSelection(`\`\`\`${BLOCK_LANG}\n${EXAMPLE}\n\`\`\`\n`)
+      }
+    })
+    this.addCommand({
+      id: 'draw-permission-levels',
+      name: 'Draw the permission levels in this note as an Excalidraw diagram',
+      checkCallback: (checking) => {
+        const f = this.app.workspace.getActiveFile()
+        if (!f || f.extension !== 'md' || !excalidrawInstalled(this.app)) return false
+        if (!checking)
+          void this.app.vault.cachedRead(f).then((text) => {
+            const m = new RegExp('```' + BLOCK_LANG + '\\n([\\s\\S]*?)\\n```').exec(text)
+            if (!m)
+              return void new Notice(
+                `No ${BLOCK_LANG} block in this note. Use “Insert permission levels” first.`
+              )
+            void drawPermissions(this, parsePermissions(m[1]), f.path)
+          })
         return true
       }
     })

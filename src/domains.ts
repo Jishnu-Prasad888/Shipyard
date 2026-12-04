@@ -51,7 +51,14 @@ export const DOMAINS: DomainPack[] = [
       security: 'shield',
       release: 'rocket'
     },
-    sections: ['Goal', 'Architecture', 'Decisions', 'Release plan', 'Links'],
+    sections: [
+      'Goal',
+      'Architecture',
+      'Roles and permissions',
+      'Decisions',
+      'Release plan',
+      'Links'
+    ],
     libraries: ['software', 'backend', 'frontend'],
     guide:
       'Read the code before proposing changes. Map modules and their dependencies on the canvas, link tasks to GitHub issues (owner/repo#12), and record architecture decisions with decision_record.'
@@ -71,7 +78,14 @@ export const DOMAINS: DomainPack[] = [
       mobile: 'smartphone',
       perf: 'gauge'
     },
-    sections: ['Goal', 'Screens and flows', 'Components', 'Design system', 'Links'],
+    sections: [
+      'Goal',
+      'Screens and flows',
+      'Components',
+      'Roles and permissions',
+      'Design system',
+      'Links'
+    ],
     libraries: ['frontend', 'software'],
     guide:
       'Think in screens, components and user flows. Draw flows as connected screen cards, keep a component inventory, and check accessibility (contrast, keyboard, labels) as part of done.'
@@ -92,7 +106,15 @@ export const DOMAINS: DomainPack[] = [
       migration: 'arrow-right-left',
       incident: 'siren'
     },
-    sections: ['Goal', 'Architecture', 'APIs', 'Data model', 'Operations', 'Links'],
+    sections: [
+      'Goal',
+      'Architecture',
+      'APIs',
+      'Data model',
+      'Roles and permissions',
+      'Operations',
+      'Links'
+    ],
     libraries: ['backend', 'software'],
     guide:
       'Draw services, data stores and queues with labelled edges (calls, reads, writes, publishes). Note failure modes, migrations and rollback plans; record trade-offs as decisions.'
