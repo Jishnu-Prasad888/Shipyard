@@ -1,133 +1,69 @@
 ---
 name: shipyard
-description: Manage projects, Kanban boards, tasks, subtasks, deadlines and notes in a Shipyard folder (the local-first Markdown project manager). Use when the user asks to look at, plan, create, update, move, triage or report on their Shipyard workspaces, projects, boards or tasks, e.g. "what's overdue", "add these tasks to the Sprint board", "move X to Done", "write up the status of project Y".
+description: Read and edit Shipyard projects, Kanban boards, tasks, maps (Obsidian canvases), Excalidraw diagrams and notes in an Obsidian vault. Use when the user asks to look at, plan, create, update, move, triage, draw or report on their Shipyard projects, boards, tasks or diagrams, e.g. "what's overdue", "add these tasks to the Website board", "move X to Done", "put the plan on the map", "draw the power tree", "write up the status of project Y".
 ---
 
 # Shipyard
 
-Shipyard keeps everything in a folder of plain Markdown files, one per record:
+Shipyard is an Obsidian plugin. Everything it shows is a plain file in the
+vault; there is no database.
 
 ```
-workspace ─┬─ sub-workspace ...
-           └─ project ── board ─┬─ column ── task ── subtask
-                                └─ status (board-specific task statuses)
+<vault>/
+  <Projects folder>/<Project>/
+    <Project>.md          the project (front matter: shipyard: project, domain, color, icon, github, code)
+    Board.md              columns and tasks (Obsidian Kanban format)
+    Map.canvas            the project map (JSON Canvas)
+    Diagrams/*.excalidraw.md   Excalidraw drawings
+    Notes/, Decisions/, Docs/  notes, decision records, imported Google Docs
+  Shipyard/Threads/…      conversations with agents
 ```
 
-Projects with no workspace show under **Unassigned Projects**. Tasks carry a
-title, Markdown notes, an optional deadline, a status, tags and subtasks.
+## Use the MCP tools when Obsidian is open
 
-## How to work with it
+When the `shipyard` MCP server is available (Obsidian running with the plugin),
+use its tools instead of editing files: they change open canvases and
+drawings without clobbering the user's edits. Call `canvas_guide` first (pass
+`project` for domain advice). Main tools:
 
-Use the `shipyard-cli` command (installed by the Shipyard repo's
-`scripts/install-cli.sh`). If it isn't on the PATH, run the copy bundled with
-this skill instead: `python3 scripts/shipyard.py` (same commands; Python 3.8+,
-no dependencies). Every write goes through Shipyard's own storage engine
-(`shipyard-serve`): atomic writes, correct timestamps, cascading deletes.
-Prefer it over editing files by hand.
+- `project_list`, `project_read`, `board_read`, `tasks_due`
+- `task_add` (with `canvas` to also place it on the map), `task_update`
+- `canvas_read`, `canvas_add`, `canvas_update`, `canvas_add_plan`, `canvas_focus`
+- `diagram_icons`, `diagram_create`, `diagram_read`, `diagram_add` — Excalidraw
+  diagrams with domain icons (resistor, mosfet, gear, bearing, database,
+  queue, browser, …), colours and labelled arrows
+- `permissions_diagram` — roles that contain each other as nested rings
+  (see the permission-levels skill)
+- `note_write`, `decision_record`, `thread_reply`
 
-### 1. Check which data you're on
+## Editing files directly
 
-```bash
-shipyard-cli where
-```
+Read `references/format.md` before writing anything: it has the exact syntax
+for boards, task lines, canvases, diagrams and threads.
 
-With no options it uses **the folder the Shipyard app opened last** (or the
-share it last connected to), as saved in the app's settings. `where` names the
-folder: if the user started the app on a different one (`--data`, portable
-mode), pass `--folder`. It starts a private server on 127.0.0.1 for each
-command and stops it afterwards. Nothing else to set up. Other cases:
+1. Read the whole file first; change only the lines you mean to.
+2. Keep the board's front matter, `**Complete**` markers, the `***` archive
+   section and the `%% kanban:settings %%` block exactly as they are.
+3. Moving a task = cutting its line **and its indented lines** and pasting
+   them under another heading. Moving into a `**Complete**` column ticks it.
+4. Never remove a trailing `^block-id` from a task: maps point at it.
+5. Write files whole and keep UTF-8 with `\n` line endings.
+6. Prefer `diagram_create`/`diagram_add` over hand-writing Excalidraw JSON.
 
-- A specific folder: `shipyard-cli --folder /path/to/folder …` (or
-  `SHIPYARD_DATA=/path/to/folder`).
-- A share on another machine: `--url 192.168.1.20:7420 --token …` (or
-  `SHIPYARD_URL` / `SHIPYARD_TOKEN`); ask the user for the address and token.
-- A brand-new, empty data folder: `shipyard-cli init /path/to/folder`.
+## Finding things without the tools
 
-The desktop app can stay open on the same folder: it picks up changed files
-when a view is reopened. If `shipyard-serve` can't be found, the error says how
-to install it; as a last resort read and edit the files directly following
-`references/format.md` (reading is always safe; for writes, follow that file's
-rules exactly).
+- Projects: `grep -rl --include='*.md' '^shipyard: project' <vault>`.
+- Boards: `.md` files whose front matter contains `kanban-plugin:`.
+- Tasks: checklist lines under a `## Column` heading in a board. Dates are
+  `@{YYYY-MM-DD}` (also `📅 YYYY-MM-DD`). Overdue = date before today, unticked
+  and not in a `**Complete**` column. Dated checklist lines in other notes
+  also count.
+- Skip `.obsidian/`, `.trash/` and `.git/`.
 
-### 2. Look before you change
+## Reporting
 
-```bash
-S=shipyard-cli               # or: S="python3 scripts/shipyard.py"
-$S tree                     # workspaces › projects › boards, with ids
-$S board "Sprint Board"     # columns and their tasks, in order
-$S task task-36847f1b36c2   # one task: notes, subtasks, column
-$S find "login"             # search names, descriptions and notes
-$S due --days 7             # overdue and upcoming tasks
-```
-
-Add `--json` (before or after the command) for machine-readable output.
-Names are matched exactly and case-insensitively; when a name is ambiguous
-the client lists the matching ids. Use the id then. Column names are only
-unique within a board, so pass `--board` with a column name, or use its id.
-
-### 3. Make changes
-
-```bash
-$S add-workspace "Clients"                       # --parent for a sub-workspace
-$S add-project "Website" --workspace "Clients" --description "Relaunch in Q1"
-$S add-board "Sprint 1" --project "Website"      # columns: To Do, In Progress, Done
-$S add-board "Bugs" --project "Website" --columns "New,Triaged,Fixing,Fixed"
-$S add-column "Blocked" --board "Sprint 1"
-
-$S add-task "Design hero section" --board "Sprint 1" --column "To Do" \
-   --deadline 2026-12-05 --status "In Progress" --tag Design \
-   --subtask "Wireframe" --subtask "Review with marketing" \
-   --notes $'## Goal\n\nA clearer first screen.'
-$S update-task <task-id> --append-notes "Agreed copy with marketing."
-$S update-task <task-id> --deadline none --add-tag Urgent --remove-tag Design
-$S move-task <task-id> --column "Done" --status Done   # --position 0 = top
-$S add-subtask <task-id> "Write tests"
-$S check <subtask-id>                                  # --undo to uncheck
-
-$S update project "Website" --data '{"name": "Website 2.0", "workspace": "Clients"}'
-$S update board "Sprint 1" --data '{"name": "Sprint 2", "project": "Website"}'
-$S delete task <id> --yes
-```
-
-Long text (`--notes`, `--append-notes`, `--description`, `--data`) can be
-`-` to read stdin, or `@file.md` to read a file that exists (other text that
-starts with `@` is kept as is; write `@@` for a literal leading `@`).
-Deadlines are `YYYY-MM-DD` (stored as the end of that day, local time). Statuses: `To Do`, `In Progress` and `Done` are built in; any other
-name is created as a status on that board.
-
-For anything not covered, `$S raw <operation> --table <t> --id <id> --data '<json>'`
-sends a query directly. Operations: `findAll`, `findById`, `create`, `update`,
-`delete`, `getBoardWithDetails`, `getProjectsWithWorkspaces`.
-
-## Rules
-
-- **Read before writing.** Look at the board or task first so you work from
-  current ids and don't create duplicates (`find` before `add-task`).
-- **Deletes cascade and can't be undone.** Deleting a workspace deletes its
-  sub-workspaces (its projects become Unassigned); a project deletes its boards;
-  a board deletes its columns, statuses and tasks; a column deletes its tasks; a
-  task deletes its subtasks. Always confirm with the user first, naming what will
-  go, then pass `--yes`. Prefer moving tasks to a Done column over deleting them.
-- **Bulk changes:** say what you're about to do (how many tasks, which board)
-  before doing it, unless the user already spelled it out.
-- **Notes are Markdown.** Headings, lists, `- [ ]` checklists, code, links and
-  images work, plus `++underline++`, `==highlight==` and `[[Wiki Link]]`. Use
-  `--append-notes` to add to notes without losing what's there.
-- **Don't expose tokens.** Remote shares are plain HTTP with a bearer token;
-  don't print or store a token anywhere it wasn't already.
-- **Report what changed**, with names and ids, so the user can find it in the app.
-  Open views refresh when the user next opens them.
-
-## Typical requests
-
-- *"What's on my plate this week?"* → `due --days 7` (`--days 0` = today and
-  overdue; tasks with status Done or in a column named Done are left out),
-  group by board, call out overdue items first.
-- *"Plan out feature X"* → `tree` to find the project, create or pick a board,
-  add tasks with subtasks and deadlines, then show the result with `board`.
-- *"Status report for project Y"* → `tree --json` for its boards, `board --json`
-  for each, then summarise tasks per column, overdue items and blockers.
-- *"Triage the bugs board"* → `board`, propose tags, statuses and order, apply
-  after the user agrees, using `update-task` and `move-task --position`.
-
-See `references/format.md` for every record's fields and the on-disk format.
+Read the project note, its boards (counts per column, overdue and upcoming
+dates), the map's text cards and decision records. Name tasks by their title
+without `#tags`, `@{dates}` and `^ids`. Use the domain's units and words
+(volts and tolerances for electrical, loads for mechanical, endpoints for
+backend).

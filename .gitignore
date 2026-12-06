@@ -1,52 +1,7 @@
-# Dependencies
 node_modules/
-
-# Build outputs
-dist/
-out/
-release/
-
-# Tauri / Rust build artifacts
-src-tauri/target/
-target/
-
-# Cargo / Rust artifacts
-.cargo/
-debug/
-Cargo.lock
-**/*.rs.bk
-
-# Bundled application artifacts
-*.asar
-*.exe
-*.msi
-*.dmg
-*.appimage
-*.deb
-*.rpm
-
-# Logs
-*.log
-*.log.*
-
-# Cache files
+main.js
+*.map
 .eslintcache
-
-# macOS
 .DS_Store
-
-# Environment files 
-.env
-.env.local
-.env.*.local
-
-# IDE files 
-.vscode/
-.idea/
-
-# Tauri updater artifacts 
-latest.json
-
-# Generated test data
-data_test/
-__pycache__/
+/test-vault/
+data.json

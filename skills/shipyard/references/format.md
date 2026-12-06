@@ -1,116 +1,178 @@
-# Shipyard folder format (version 2)
+# Shipyard vault format
 
-Read this when you need a field that `shipyard.py` doesn't expose, or when you
-must read or edit the files directly because no share can be started.
+## Project note
 
-## Layout
-
-```text
-my-projects/
-  shipyard.json        {"format": "shipyard-folder", "version": 2, ...}; never edit
-  workspaces/<id>.md
-  projects/<id>.md
-  boards/<id>.md
-  columns/<id>.md
-  tasks/<id>.md
-  subtasks/<id>.md
-  statuses/<id>.md
-  connections/<id>.md  arrows drawn between tasks or columns on a board
-  tags/<id>.md         optional tag palette; tasks keep their own tag copies
-  assets/<id>.<ext>    images used in task notes (png, jpg, gif, webp, bmp)
-  .shipyard/           sync queue; never edit
-```
-
-The file name is `<id>.md` and must match the `id` field. Ids may contain only
-`A-Z a-z 0-9 - _ .`, must not start with `.`, and are at most 200 characters.
-The app uses `<kind>-<12 hex>` (e.g. `task-02b2652b6ceb`) or UUIDs.
-
-## Record files
-
-YAML front matter holds the fields. For tasks the `notes` field, and for
-projects and boards the `description` field, is the Markdown body after the
-front matter instead:
+`<Project>/<Project>.md`. The folder and the note share a name.
 
 ```markdown
 ---
-id: task-02b2652b6ceb
-title: Fix dashboard charts
-boardId: board-5f3d635d0d65
-columnId: column-5f3d635d0d65
-order: 0
-deadline: 1794700764759
-status:
-  id: __in_progress__
-  name: In Progress
-  color: '#f59e0b'
-tags:
-- id: tag-11608bdd7cda
-  name: Bug
-  color: '#ef4444'
-connectedTaskIds: []
-connectedColumnIds: []
-createdAt: 1794000000000
-updatedAt: 1794000000000
+shipyard: project
+domain: electrical         # general, software, frontend, backend, electrical, mechanical, embedded, data
+color: '5'                 # '1'–'6' (red, orange, yellow, green, cyan, purple) or '#rrggbb'
+icon: circuit-board        # a Lucide icon name
+github: owner/repo         # optional
+code: /abs/path/to/code    # optional, a code folder on the user's computer
+links:                     # optional
+  - title: Spec
+    url: https://docs.google.com/document/d/…/edit
 ---
 
-## Context
-
-- [ ] Deploy to staging
-- [x] Write spec
+One or two paragraphs describing the project.
 ```
 
-Times (`createdAt`, `updatedAt`, `deadline`) are Unix milliseconds. Colours
-are quoted hex strings (`'#ef4444'`). Quote any string YAML could misread
-(`'yes'`, `'2024'`, values containing `: ` or `#`).
+Projects can sit inside other folders and other projects; a file belongs to
+the deepest project folder that contains it.
 
-## Fields
+## Board
 
-| Record | Fields |
+Any `.md` file whose front matter has `kanban-plugin: board`. The format is
+the Obsidian Kanban plugin's, so the same file is a board in Obsidian.
+
+```markdown
+---
+
+kanban-plugin: board
+
+---
+
+## To do
+
+- [ ] Fix login bug #bug @{2026-12-10} ^k3x9
+	- [ ] Reproduce on Safari
+	- [x] Check logs
+
+	Seen on two accounts since Tuesday.
+- [ ] Write release notes [[Release notes]]
+
+
+## Done
+
+**Complete**
+- [x] Ship the spec
+
+
+
+
+%% kanban:settings
+```
+{"kanban-plugin":"board"}
+```
+%%
+```
+
+- `## Heading` starts a column. Column order is file order.
+- `**Complete**` on the line after the heading marks a column whose cards count
+  as done (the app ticks cards moved into it).
+- A task is `- [ ] ` or `- [x] ` at the start of a line, then its text.
+- Lines indented with a tab under a task belong to it: `- [ ]` lines are
+  subtasks, anything else is the task's short notes. A blank line inside the
+  notes is fine if more indented lines follow.
+- Everything from a line `***` on is the archive; leave it alone.
+- The `%% kanban:settings` block must stay last.
+
+### Task line
+
+```
+<title words> #tag #area/sub @{2026-12-10} @@{14:30} [[Own note]] owner/repo#12 ^blockid
+```
+
+| Part | Meaning |
 |---|---|
-| workspace | `id`, `name`, `color`, `parentWorkspaceId` (null at top level), `createdAt` |
-| project | `id`, `name`, `workspaceId` (null = Unassigned), `boardIds` (list, in display order), `tags` (list of strings), `color`, `githubRepo`, `createdAt`, `updatedAt`; body = description |
-| board | `id`, `name`, `projectId`, `tags` (list of strings), `color`, `createdAt`, `updatedAt`; body = description |
-| column | `id`, `name`, `boardId`, `order` (0-based, left to right), `color`, `createdAt`, `updatedAt` |
-| task | `id`, `title`, `columnId`, `boardId`, `order` (0-based within the column, top to bottom), `description` (short plain text), `color`, `deadline` (ms or null), `status` (object or null), `tags` (list of `{id, name, color}`), `connectedTaskIds`, `connectedColumnIds`, `githubLinks` (list of `{kind: issue\|commit, repo, number?, sha?}`), `createdAt`, `updatedAt`; body = notes |
-| subtask | `id`, `title`, `completed` (true/false; 1/0 also read), `taskId`, `createdAt` |
-| status | `id`, `name`, `color`, `boardId`, `isDefault: false`, `createdAt`, `updatedAt` |
-| connection | `id`, `boardId`, `fromId`, `toId`, `type` (`task-to-task` or `column-to-column`), `points` (list of `{x, y}`) |
+| `#tag` | tag (letters, digits, `_`, `-`, `/`; not only digits, so `#12` is an issue) |
+| `@{YYYY-MM-DD}` | due date. `📅 YYYY-MM-DD` and `due:: YYYY-MM-DD` are also read |
+| `@@{HH:mm}` | time on the due date |
+| `[[Note]]` at the end | the task's own note, for notes too long for the card |
+| `#12`, `owner/repo#12`, GitHub URLs | linked issues and pull requests (`#12` uses the project's `github`) |
+| `^id` | block id, always last; canvases point to it. Never change or remove it |
 
-A task's `status` is a copy of the status, not a reference: `{id, name, color}`
-plus `boardId` for board statuses. The built-in ones, not stored as records, are:
+## Canvas
 
-| id | name | color |
-|---|---|---|
-| `__todo__` | To Do | `#6b7280` |
-| `__in_progress__` | In Progress | `#f59e0b` |
-| `__done__` | Done | `#10b981` |
+`.canvas` files use JSON Canvas 1.0 (https://jsoncanvas.org), tab indented.
 
-Subtasks live only in `subtasks/` (linked by `taskId`), not inside the task.
+```json
+{
+	"nodes": [
+		{"id": "a1b2c3d4e5f60718", "type": "text", "text": "## Goal\nShip by January", "x": 0, "y": 0, "width": 280, "height": 120},
+		{"id": "b2c3d4e5f6071829", "type": "file", "file": "Website/Board.md", "subpath": "#^k3x9", "x": 340, "y": 0, "width": 280, "height": 100},
+		{"id": "c3d4e5f607182930", "type": "file", "file": "Website/Content plan.md", "x": 0, "y": 200, "width": 320, "height": 260},
+		{"id": "d4e5f60718293041", "type": "link", "url": "https://github.com/acme/web", "x": 340, "y": 200, "width": 280, "height": 100},
+		{"id": "e5f6071829304152", "type": "group", "label": "Launch", "x": -40, "y": -60, "width": 720, "height": 560, "color": "5"}
+	],
+	"edges": [
+		{"id": "f607182930415263", "fromNode": "a1b2c3d4e5f60718", "fromSide": "right", "toNode": "b2c3d4e5f6071829", "toSide": "left", "toEnd": "arrow", "label": "needs"}
+	]
+}
+```
 
-## Notes Markdown
+- Ids: 16 lowercase hex characters, unique within the file.
+- `file` paths are relative to the vault root. A task on a canvas is a file
+  node with `subpath: "#^<block id>"` pointing at its board; add the `^id` to
+  the task line first if it has none.
+- Colours: `"1"`–`"6"` or `"#rrggbb"`. Sides: `top`, `right`, `bottom`, `left`.
+- Groups contain the nodes that lie fully inside them.
+- Keep fields you don't recognise.
 
-Standard Markdown (headings, lists, `- [ ]` / `- [x]` checklists, quotes, code,
-tables, links) plus `++underline++`, `==highlight==` and `[[Wiki Link]]`. Images
-use `![alt](shipyard-asset:<id>.<ext>)` for files in `assets/`. A coloured
-highlight or resized image is written as inline HTML
-(`<mark data-color="#fde68a">…</mark>`, `<img … width="240">`).
+## Excalidraw diagram
 
-## Editing files directly
+`<Project>/Diagrams/<Name>.excalidraw.md`, in the Obsidian Excalidraw plugin's
+format: front matter `excalidraw-plugin: parsed`, a `## Text Elements`
+section listing every label as `Label ^elementId`, then the scene JSON in a
+`## Drawing` block (```` ```json ```` or ```` ```compressed-json ```` holding
+LZ-string base64). Prefer the `diagram_*` MCP tools: they bind arrows to
+shapes, group icons and keep the text section in step. Shipyard icons are a
+group whose transparent hit box has `customData.shipyardIcon` (the icon id)
+and whose caption has `customData.shipyardLabel`.
 
-Only when no share is available. The app re-reads files that change on disk.
+## Permission levels
 
-1. Write a whole file at a time: write to a temporary file in the same
-   folder, then rename it over the target, so the app never reads half a file.
-2. Keep every field you didn't mean to change, and set `updatedAt` to the current
-   time in ms (not on workspaces, subtasks, tags or connections).
-3. New records need a fresh unique id, a file name matching it, and `createdAt`.
-4. Keep relationships consistent yourself:
-   - Creating a board: add its id to the project's `boardIds`.
-   - New tasks or columns: give them `order` = the current maximum + 1.
-   - Moving a task: change `columnId` (and `boardId` if it changes board), then
-     renumber `order` in the old and new columns.
-5. Deleting: remove the children too (see the cascade in SKILL.md), remove a
-   deleted board's id from its project's `boardIds`, and set `workspaceId: null`
-   on the projects of a deleted workspace.
-6. Changes made this way don't reach Firebase or server sync, because the
-   sync queue isn't updated. Mention this if the user uses sync.
+A fenced block with the language `shipyard-permissions` renders as nested
+rings. One level per line, innermost (least access) first; each level lists
+only what it adds; `- item` lines add to the level above; `(colour)` after a
+name sets its colour; `order: outside-in` reverses the order.
+
+```
+title: Who can do what
+viewer: see projects, see boards
+user (blue): create and edit tasks
+- comment
+admin: manage members
+```
+
+## Threads and decisions
+
+- Thread notes (`Shipyard/Threads/<Project>/<slug>.md`): front matter
+  `shipyard: thread`, `agent`, `status` (`waiting-user`, `agent-working`,
+  `resolved`, `error`), and either `canvas` + `node` (a card on a map) or
+  `about` (a task `Board.md#^id`, a note path or a URL). Messages are
+  `> [!you]` and `> [!agent]` callouts; the user writes below the last one.
+- Decisions (`<Project>/Decisions/<slug>.md`): front matter
+  `shipyard: decision`, then Context, Options considered, Decision, Rationale,
+  Consequences.
+- Older vaults may use `agent-canvas:` instead of `shipyard:`; read both.
+
+## New project template
+
+Shipyard's “New project” command makes these four files:
+
+`<Name>/<Name>.md`:
+
+```markdown
+---
+shipyard: project
+domain: software
+color: '5'
+icon: code-2
+links: []
+---
+# <Name>
+
+## Goal
+```
+
+`<Name>/Board.md`: the board example above with the domain's columns (the
+last marked `**Complete**`).
+
+`<Name>/Map.canvas`: the project note and the board as file cards.
+
+`<Name>/Diagrams/<Starter>.excalidraw.md`: a first diagram for the domain
+(only when the Excalidraw plugin is on).
